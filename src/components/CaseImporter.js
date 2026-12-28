@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import styled, { css } from 'styled-components';
-import { AlertTriangle, Eraser, FolderUp, GripVertical, Scissors, Trash2, Undo2, Upload } from 'lucide-react';
+import { Tooltip } from 'react-tooltip';
+import { AlertTriangle, Eraser, FolderUp, GripVertical, Info, Scissors, Trash2, Undo2, Upload } from 'lucide-react';
 import axios from '../utils/axiosConfig';
 import { control, dangerControl, primaryControl, quietControl, surface } from './shared/designSystem';
 import { buildSeries, cleanName, createSeries, filesFromDrop, filesFromInput, uniqueNames } from '../utils/caseImport';
@@ -9,6 +10,20 @@ import { readFiles, renderItem, renderToFile, WINDOWS } from '../utils/dicomImag
 
 const BATCH_SIZE = 10;
 const PREVIEW_HEIGHT = 440;
+const HELP_ID = 'aide-import';
+
+const HELP = {
+  list: 'Clique sur une séquence pour la voir, ou sur son nom pour le modifier. Glisse la poignée de gauche pour changer l\'ordre. Décoche la case pour ne pas l\'importer.',
+  undo: 'Annule ta dernière modification : masque, séparation, coupe retirée, nom, ordre… Clique plusieurs fois pour remonter plus loin.',
+  add: 'Ajoute les images d\'un autre dossier à celles déjà affichées, sans rien remplacer.',
+  window: 'Change le contraste du scanner pour toute la séquence. Les images sont importées avec ce réglage.',
+  mask: 'Trace un rectangle noir sur l\'image, par exemple pour cacher un nom. Il s\'applique à toutes les coupes de la séquence. Pour l\'enlever, clique sur « Annuler l\'action » avant de créer le cas : ensuite, il est définitif.',
+  split: 'Coupe la séquence en deux : la coupe affichée et toutes les suivantes partent dans une nouvelle séquence. Aucune image n\'est retirée. Utile quand deux séries sont mélangées. Avance d\'abord jusqu\'à la coupe où commence la deuxième.',
+  start: 'La coupe affichée devient la première. Toutes celles d\'avant sont retirées de l\'import.',
+  end: 'La coupe affichée devient la dernière. Toutes celles d\'après sont retirées de l\'import.',
+  remove: 'Retire de l\'import uniquement la coupe affichée. Le fichier reste sur ton ordinateur.',
+  merge: 'Ajoute cette séquence à la fin de celle que tu choisis, pour n\'en faire qu\'une. Pour recoller une séquence séparée, affiche la deuxième partie, puis choisis la première.'
+};
 
 // ==================== STYLES ====================
 
@@ -80,6 +95,48 @@ const fieldStyle = css`
 `;
 const Field = styled.input`${fieldStyle}`;
 const Select = styled.select`${fieldStyle}`;
+
+const HelpGroup = styled.span`
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+`;
+
+const HelpDot = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: ${({ theme }) => theme.textSecondary};
+  cursor: help;
+  svg { width: 15px; height: 15px; }
+  &:hover, &:focus-visible { color: ${({ theme }) => theme.primary}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.primary}; }
+  @media (pointer: coarse) { width: 34px; min-height: 44px; }
+`;
+
+const HelpBubble = styled(Tooltip)`
+  && {
+    z-index: 20;
+    width: max-content;
+    max-width: min(300px, calc(100vw - 24px));
+    padding: 0.6rem 0.75rem;
+    border-radius: 8px;
+    background: ${({ theme }) => theme.text};
+    color: ${({ theme }) => theme.card};
+    font-size: 0.8rem;
+    font-weight: 400;
+    line-height: 1.45;
+    text-align: left;
+  }
+`;
 
 const Notice = styled.div`
   display: flex;
@@ -198,6 +255,19 @@ const Progress = styled.progress`
 // ==================== SOUS-COMPOSANTS ====================
 
 const plural = (count, word) => `${count} ${word}${count > 1 ? 's' : ''}`;
+
+// Le point d'aide est à côté du bouton, pas dedans : il répond aussi quand le bouton est grisé.
+function WithHelp({ name, help, children }) {
+  return (
+    <HelpGroup>
+      {children}
+      <HelpDot type="button" aria-label={`À quoi sert « ${name} » ?`} data-tooltip-id={HELP_ID} data-tooltip-content={help}>
+        <Info />
+      </HelpDot>
+    </HelpGroup>
+  );
+}
+
 const middleOf = (items) => items[Math.floor(items.length / 2)];
 
 const copyCanvas = (source, target, maxSize = Infinity) => {
@@ -596,8 +666,13 @@ export default function CaseImporter({ selectedCase, onImported }) {
   }));
 
   const mergeInto = (id) => {
+    // Les masques des deux séquences sont gardés : en perdre un pourrait révéler un nom de patient.
     change(list => list
-      .map(entry => (entry.id === id ? { ...entry, items: [...entry.items, ...selected.items] } : entry))
+      .map(entry => (entry.id === id ? {
+        ...entry,
+        items: [...entry.items, ...selected.items],
+        boxes: [...new Set([...entry.boxes, ...selected.boxes])]
+      } : entry))
       .filter(entry => entry.id !== selected.id));
     select(id);
   };
@@ -676,13 +751,17 @@ export default function CaseImporter({ selectedCase, onImported }) {
   return (
     <Panel style={isDragging ? { outline: '2px dashed' } : undefined}>
       <Row style={{ justifyContent: 'space-between' }}>
-        <h2>{plural(series.length, 'séquence')} trouvée{series.length > 1 ? 's' : ''}</h2>
+        <WithHelp name="Liste des séquences" help={HELP.list}>
+          <h2>{plural(series.length, 'séquence')} trouvée{series.length > 1 ? 's' : ''}</h2>
+        </WithHelp>
         {!hasStarted && (
           <Row>
-            <Quiet type="button" disabled={history.length < 2} onClick={() => { setHistory(previous => previous.slice(0, -1)); setIsChecked(false); }}>
-              <Undo2 /> Annuler l'action
-            </Quiet>
-            {pickers}
+            <WithHelp name="Annuler l'action" help={HELP.undo}>
+              <Quiet type="button" disabled={history.length < 2} onClick={() => { setHistory(previous => previous.slice(0, -1)); setIsChecked(false); }}>
+                <Undo2 /> Annuler l'action
+              </Quiet>
+            </WithHelp>
+            <WithHelp name="Ajouter un dossier" help={HELP.add}>{pickers}</WithHelp>
           </Row>
         )}
       </Row>
@@ -772,28 +851,40 @@ export default function CaseImporter({ selectedCase, onImported }) {
           )}
           <Row>
             {selected.modality === 'CT' && (
-              <Select aria-label="Fenêtrage" value={selected.window} onChange={(event) => updateSelected({ window: event.target.value })}>
-                {Object.entries(WINDOWS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-              </Select>
+              <WithHelp name="Fenêtrage" help={HELP.window}>
+                <Select aria-label="Fenêtrage" value={selected.window} onChange={(event) => updateSelected({ window: event.target.value })}>
+                  {Object.entries(WINDOWS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+                </Select>
+              </WithHelp>
             )}
-            <Button type="button" aria-pressed={isDrawing} onClick={() => setIsDrawing(value => !value)}>
-              <Eraser /> {isDrawing ? 'Trace un rectangle sur l\'image' : 'Masquer une zone'}
-            </Button>
+            <WithHelp name="Masquer une zone" help={HELP.mask}>
+              <Button type="button" aria-pressed={isDrawing} onClick={() => setIsDrawing(value => !value)}>
+                <Eraser /> {isDrawing ? 'Trace un rectangle sur l\'image' : 'Masquer une zone'}
+              </Button>
+            </WithHelp>
             {selected.items.length > 1 && (
               <>
-                <Button type="button" disabled={index === 0} onClick={splitHere} title="Crée une nouvelle séquence à partir de cette coupe">
-                  <Scissors /> Séparer ici
-                </Button>
-                <Button type="button" disabled={index === 0} onClick={() => removeSlices(position => position >= index)}>Commencer ici</Button>
-                <Button type="button" disabled={index === selected.items.length - 1} onClick={() => removeSlices(position => position <= index)}>Finir ici</Button>
-                <Danger type="button" onClick={() => removeSlices(position => position !== index)}><Trash2 /> Retirer la coupe</Danger>
+                <WithHelp name="Séparer ici" help={HELP.split}>
+                  <Button type="button" disabled={index === 0} onClick={splitHere}><Scissors /> Séparer ici</Button>
+                </WithHelp>
+                <WithHelp name="Commencer ici" help={HELP.start}>
+                  <Button type="button" disabled={index === 0} onClick={() => removeSlices(position => position >= index)}>Commencer ici</Button>
+                </WithHelp>
+                <WithHelp name="Finir ici" help={HELP.end}>
+                  <Button type="button" disabled={index === selected.items.length - 1} onClick={() => removeSlices(position => position <= index)}>Finir ici</Button>
+                </WithHelp>
+                <WithHelp name="Retirer la coupe" help={HELP.remove}>
+                  <Danger type="button" onClick={() => removeSlices(position => position !== index)}><Trash2 /> Retirer la coupe</Danger>
+                </WithHelp>
               </>
             )}
             {series.length > 1 && (
-              <Select aria-label="Fusionner avec une autre séquence" value="" onChange={(event) => mergeInto(event.target.value)}>
-                <option value="" disabled>Fusionner avec…</option>
-                {series.filter(({ id }) => id !== selected.id).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              </Select>
+              <WithHelp name="Fusionner avec…" help={HELP.merge}>
+                <Select aria-label="Fusionner avec une autre séquence" value="" onChange={(event) => mergeInto(event.target.value)}>
+                  <option value="" disabled>Fusionner avec…</option>
+                  {series.filter(({ id }) => id !== selected.id).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                </Select>
+              </WithHelp>
             )}
           </Row>
         </div>
@@ -827,6 +918,7 @@ export default function CaseImporter({ selectedCase, onImported }) {
           <Quiet type="button" onClick={abandon}>{hasStarted ? 'Abandonner la suite' : 'Tout annuler'}</Quiet>
         </Row>
       </Footer>
+      <HelpBubble id={HELP_ID} opacity={1} globalCloseEvents={{ escape: true, clickOutsideAnchor: true }} />
     </Panel>
   );
 }
