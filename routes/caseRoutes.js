@@ -5,6 +5,7 @@ const CaseRating = require('../models/CaseRating'); // NOUVEAU : Import du modè
 const authMiddleware = require('../middleware/authMiddleware');
 const multer = require('multer');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const fs = require('fs');
 const s3 = require('../src/utils/spacesConfig');
 
@@ -14,15 +15,49 @@ const upload = multer({ storage: multer.memoryStorage() });
 // Appliquer le middleware d'authentification à toutes les routes
 router.use(authMiddleware);
 
-// Fonction utilitaire pour sanitizer le titre du cas
-const sanitizeTitle = (title) => {
-  let sanitized = title.trim();
-  // Supprimer 'rifim/' s'il est présent
-  if (sanitized.toLowerCase().startsWith('rifim/')) {
-    sanitized = sanitized.substring(6);
+// Dossier de stockage propre au cas : le titre ne suffit pas, plusieurs cas peuvent avoir le même
+const caseFolder = (caseDoc) => `rifim/${caseDoc._id}`;
+
+// Nom unique : un second envoi de "1.jpg" ne doit pas écraser le premier, qu'une copie peut encore utiliser.
+// L'identifiant va avant l'extension, car CaseImporter reconnaît ses fichiers au début de leur nom.
+const uniqueFileName = (file) => {
+  const { name, ext } = path.parse(file.originalname);
+  return `${name}.${randomUUID()}${ext}`;
+};
+
+// Clé Spaces d'une image à partir de son URL (enregistrée avec ou sans "https://" selon la configuration)
+const keyFromUrl = (url) => (typeof url === 'string' && url.match(/(?:^|\/)(rifim\/.+)$/)?.[1]) || null;
+
+// Toutes les URL d'images référencées par un cas (objet simple, pas un document Mongoose)
+const referencedUrls = ({ images, mainImage, folderMainImages }) => [
+  ...Object.values(images || {}).flat(),
+  mainImage,
+  ...Object.values(folderMainImages || {})
+];
+
+// Supprime de Spaces les fichiers qu'aucun cas ne référence plus.
+// À appeler une fois la base à jour : les copies et les anciens cas de même titre partagent des fichiers.
+const deleteUnreferencedFiles = async (urls) => {
+  try {
+    const keys = new Set(urls.map(keyFromUrl).filter(Boolean));
+    if (keys.size === 0) return;
+
+    for await (const otherCase of Case.find({}, 'images mainImage folderMainImages').lean().cursor()) {
+      referencedUrls(otherCase).forEach(url => keys.delete(keyFromUrl(url)));
+    }
+
+    // Spaces accepte au maximum 1000 fichiers par appel
+    const objects = [...keys].map(Key => ({ Key }));
+    for (let i = 0; i < objects.length; i += 1000) {
+      await s3.deleteObjects({
+        Bucket: process.env.DO_SPACES_BUCKET,
+        Delete: { Objects: objects.slice(i, i + 1000) }
+      }).promise();
+    }
+    console.log('Fichiers supprimés de Spaces:', objects.length);
+  } catch (spaceError) {
+    console.error('Erreur lors de la suppression des images dans Spaces:', spaceError);
   }
-  sanitized = sanitized.replace(/[^a-z0-9]/gi, '_').toLowerCase();
-  return sanitized;
 };
 
 // ==================== ROUTES SPÉCIFIQUES EN PREMIER ====================
@@ -444,11 +479,10 @@ router.post('/:id/images', upload.array('images'), async (req, res) => {
     }
 
     const { folder } = req.body;
-    const caseTitle = sanitizeTitle(caseDoc.title);
     const uploadPromises = req.files.map(file => {
       const params = {
         Bucket: process.env.DO_SPACES_BUCKET,
-        Key: `rifim/${caseTitle}/${folder}/${file.originalname}`,
+        Key: `${caseFolder(caseDoc)}/${folder}/${uniqueFileName(file)}`,
         Body: file.buffer,
         ACL: 'public-read'
       };
@@ -495,10 +529,9 @@ router.post('/:id/main-image', upload.single('mainImage'), async (req, res) => {
       return res.status(404).json({ message: 'Cas non trouvé' });
     }
 
-    const caseTitle = sanitizeTitle(caseDoc.title);
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `rifim/${caseTitle}/main-image/${req.file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/main-image/${uniqueFileName(req.file)}`,
       Body: req.file.buffer,
       ACL: 'public-read'
     };
@@ -529,10 +562,9 @@ router.post('/:id/folder-main-image', upload.single('folderMainImage'), async (r
       return res.status(404).json({ message: 'Cas non trouvé' });
     }
     const folder = req.body.folder;
-    const caseTitle = sanitizeTitle(caseDoc.title);
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `rifim/${caseTitle}/${folder}/folder-main-image/${req.file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/${folder}/folder-main-image/${uniqueFileName(req.file)}`,
       Body: req.file.buffer,
       ACL: 'public-read'
     };
@@ -576,27 +608,21 @@ router.delete('/:id/images', async (req, res) => {
       return res.status(404).json({ message: 'Dossier non trouvé' });
     }
 
-    const imagePath = `${folder}/${fileName}`;
-    const imageIndex = caseDoc.images[folder].findIndex(path => path.endsWith(fileName));
+    // Le "/" évite que "1.jpg" désigne aussi "11.jpg"
+    const imageIndex = caseDoc.images[folder].findIndex(path => path.endsWith(`/${fileName}`));
     if (imageIndex === -1) {
       console.log('Image non trouvée pour la suppression:', fileName);
       return res.status(404).json({ message: 'Image non trouvée' });
     }
 
     // Suppression de l'image de la base de données
-    caseDoc.images[folder].splice(imageIndex, 1);
+    const [imageUrl] = caseDoc.images[folder].splice(imageIndex, 1);
     caseDoc.markModified('images');
     await caseDoc.save();
 
     // Suppression de l'image de DigitalOcean Spaces
-    const key = `rifim/${caseDoc.title}/${imagePath}`;
-    const params = {
-      Bucket: process.env.DO_SPACES_BUCKET,
-      Key: key
-    };
-
-    await s3.deleteObject(params).promise();
-    console.log('Image supprimée avec succès:', key);
+    await deleteUnreferencedFiles([imageUrl]);
+    console.log('Image supprimée avec succès:', imageUrl);
 
     res.json(caseDoc);
   } catch (error) {
@@ -616,38 +642,22 @@ router.delete('/:id/folders/:folder', async (req, res) => {
     }
 
     const folder = req.params.folder;
-    const sanitizedCaseTitle = sanitizeTitle(caseDoc.title);
+    const folderUrls = [...(caseDoc.images[folder] || []), caseDoc.folderMainImages?.get(folder)];
 
     caseDoc.folders = caseDoc.folders.filter(f => f !== folder);
 
     if (caseDoc.images[folder]) {
       delete caseDoc.images[folder];
+      caseDoc.markModified('images');
     }
 
-    if (caseDoc.folderMainImages && caseDoc.folderMainImages[folder]) {
-      delete caseDoc.folderMainImages[folder];
-    }
-
-    // Suppression des images du dossier dans DigitalOcean Spaces
-    const listParams = {
-      Bucket: process.env.DO_SPACES_BUCKET,
-      Prefix: `rifim/${sanitizedCaseTitle}/${folder}/`
-    };
-
-    const listedObjects = await s3.listObjectsV2(listParams).promise();
-    if (listedObjects.Contents.length > 0) {
-      const deleteParams = {
-        Bucket: process.env.DO_SPACES_BUCKET,
-        Delete: { Objects: [] }
-      };
-      listedObjects.Contents.forEach(({ Key }) => {
-        deleteParams.Delete.Objects.push({ Key });
-      });
-      await s3.deleteObjects(deleteParams).promise();
-      console.log('Images du dossier supprimées avec succès');
+    if (caseDoc.folderMainImages?.has(folder)) {
+      caseDoc.folderMainImages.delete(folder);
     }
 
     await caseDoc.save();
+    // Suppression des images du dossier dans DigitalOcean Spaces
+    await deleteUnreferencedFiles(folderUrls);
     console.log('Dossier supprimé avec succès:', folder);
     res.json(caseDoc);
   } catch (error) {
@@ -693,10 +703,9 @@ router.post('/:id/sheet-images', upload.single('file'), async (req, res) => {
       return res.status(400).json({ message: 'Aucun fichier n\'a été téléchargé.' });
     }
 
-    const caseTitle = caseDoc.title.trim();
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `rifim/${caseTitle}/fiche/${file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/fiche/${uniqueFileName(file)}`,
       Body: file.buffer,
       ACL: 'public-read',
       ContentType: file.mimetype,
@@ -881,30 +890,7 @@ router.delete('/:id', async (req, res) => {
     await CaseRating.deleteMany({ case: req.params.id });
 
     // Suppression des images de DigitalOcean Spaces
-    const folder = sanitizeTitle(deletedCase.title);
-    const listParams = {
-      Bucket: process.env.DO_SPACES_BUCKET,
-      Prefix: `rifim/${folder}/`
-    };
-
-    try {
-      const listedObjects = await s3.listObjectsV2(listParams).promise();
-      if (listedObjects.Contents.length > 0) {
-        const deleteParams = {
-          Bucket: process.env.DO_SPACES_BUCKET,
-          Delete: { Objects: [] }
-        };
-
-        listedObjects.Contents.forEach(({ Key }) => {
-          deleteParams.Delete.Objects.push({ Key });
-        });
-
-        await s3.deleteObjects(deleteParams).promise();
-        console.log('Images associées supprimées avec succès');
-      }
-    } catch (spaceError) {
-      console.error('Erreur lors de la suppression des images dans Spaces:', spaceError);
-    }
+    await deleteUnreferencedFiles(referencedUrls(deletedCase.toObject()));
 
     console.log('Cas supprimé avec succès:', req.params.id);
     res.json({ message: 'Cas et images associées supprimés avec succès' });
