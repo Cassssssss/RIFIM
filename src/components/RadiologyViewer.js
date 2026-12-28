@@ -931,28 +931,10 @@ function RadiologyViewer() {
     e.preventDefault();
     e.stopPropagation();
     
-    let targetSide = 'single';
-    
-    if (viewMode === 2) {
-      const viewers = document.querySelectorAll(`.${styles.viewerHalf}`);
-      const leftViewer = viewers[0];
-      const rightViewer = viewers[1];
-      
-      if (e.target.closest(`.${styles.viewer}`) === rightViewer) {
-        targetSide = 'right';
-      } else {
-        targetSide = 'left';
-      }
-    } else if (viewMode === 3 || viewMode === 4) {
-      const viewerElement = e.target.closest(`.${styles.viewer}`);
-      if (viewerElement) {
-        const viewerClass = viewerElement.className;
-        if (viewerClass.includes('topLeft')) targetSide = 'topLeft';
-        else if (viewerClass.includes('topRight')) targetSide = 'topRight';
-        else if (viewerClass.includes('bottomLeft')) targetSide = 'bottomLeft';
-        else if (viewerClass.includes('bottomRight')) targetSide = 'bottomRight';
-      }
-    }
+    // La vue survolée est lue sur l'attribut data-viewer-side, présent dans tous les modes.
+    const targetSide = e.target.closest('[data-viewer-side]')?.dataset.viewerSide
+      || (viewMode === 1 ? 'single' : viewMode === 2 ? 'left' : null);
+    if (!targetSide) return;
     
     if (e.ctrlKey || e.metaKey) {
       handleZoom(targetSide, -e.deltaY);
@@ -1112,7 +1094,8 @@ function RadiologyViewer() {
     applyImageTransforms('topRight');
     applyImageTransforms('bottomLeft');
     applyImageTransforms('bottomRight');
-  }, [imageControls, applyImageTransforms]);
+    // viewMode : changer de mode recrée les <img>, il faut leur réappliquer les réglages.
+  }, [imageControls, applyImageTransforms, viewMode]);
 
   // ==================== FONCTIONS HELPER ====================
 

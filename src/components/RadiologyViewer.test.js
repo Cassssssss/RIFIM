@@ -168,3 +168,15 @@ test('mouse zoom, pan and contrast use their own sensitivity on a touchscreen co
   drag(2, false, 0, -100);
   expect(viewer().querySelector('img').style.transform).toContain(`scale(${Math.exp(0.2)})`);
 });
+
+test('windowing and zoom are still applied after switching view modes', async () => {
+  await mount();
+  act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey: true, clientX: 100, clientY: 100 }));
+  act(() => Simulate.mouseMove(viewer(), { clientX: 120, clientY: 90 }));
+  act(() => Simulate.mouseUp(viewer()));
+  expect(viewer().querySelector('img').style.filter).toBe('contrast(140%) brightness(120%)');
+  key(document.body, '4');
+  expect(viewer()).toBeNull();
+  key(document.body, '1');
+  expect(viewer().querySelector('img').style.filter).toBe('contrast(140%) brightness(120%)');
+});
