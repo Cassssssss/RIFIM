@@ -317,9 +317,6 @@
   object-fit: cover;
   transition: opacity 0.3s ease;
   
-  image-rendering: -webkit-optimize-contrast;
-  image-rendering: crisp-edges;
-  
   @media (max-width: 768px) {
     transition: none;
   }
@@ -484,10 +481,9 @@
   -webkit-user-select: none;
   pointer-events: none;
   
-  /* 🚀 NOUVELLES OPTIMISATIONS CRITIQUES */
-  image-rendering: -webkit-optimize-contrast;
-  image-rendering: crisp-edges;
-  image-rendering: pixelated; /* Pour les images médicales haute résolution */
+  /* Lissage du navigateur : « pixelated » crée des bords en escalier dès que
+     l'image n'est pas affichée à sa taille exacte. */
+  image-rendering: auto;
   
   /* Accélération matérielle maximale */
   will-change: transform, filter;
@@ -507,7 +503,6 @@
   
   @media (max-width: 768px) {
     /* 🔧 MOBILE : Optimisations spécifiques */
-    image-rendering: -webkit-optimize-contrast;
     -webkit-transform: translate3d(0, 0, 0);
     
     /* Supprime les effets coûteux sur mobile */
@@ -575,6 +570,40 @@
     border-radius: 4px;
   }
 }
+
+/* Visible seulement quand le contraste ou la luminosité ont été modifiés. */
+.contrastBadge {
+  position: absolute;
+  bottom: 12px; /* en haut, un nom de séquence long serait recouvert */
+  right: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 10px;
+  max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.85);
+  color: rgba(255, 255, 255, 0.95);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.contrastReset {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.contrastReset:hover { background: rgba(255, 255, 255, 0.26); }
+.contrastReset:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
 /* ==================== BOTTOM BAR - STYLE IDENTIQUE AU HEADER ==================== */
 .bottomBar {
