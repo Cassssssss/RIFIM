@@ -639,6 +639,13 @@ function RadiologyViewer() {
     }));
   }, []);
 
+  const resetContrast = useCallback((side) => {
+    setImageControls(prev => ({
+      ...prev,
+      [side]: { ...prev[side], contrast: 100, brightness: 100 }
+    }));
+  }, []);
+
   // ==================== 📧 NOUVEAU SYSTÈME DRAG & DROP MOBILE ====================
 
   // Fonction de gestion du début de drag (mobile uniquement pour dossiers)
@@ -1108,6 +1115,8 @@ function RadiologyViewer() {
     const currentIndex = getCurrentIndex(side);
     const totalImages = currentCase?.images?.[folderName]?.length || 0;
     const isLoading = loadingStates[side];
+    const contrast = Math.round(imageControls[side].contrast);
+    const brightness = Math.round(imageControls[side].brightness);
     
     let viewerRef;
     switch(side) {
@@ -1163,11 +1172,27 @@ function RadiologyViewer() {
             if (originUrl !== e.currentTarget.src) e.currentTarget.src = originUrl;
           }}
         />
+        {(contrast !== 100 || brightness !== 100) && (
+          <div className={styles.contrastBadge}>
+            <span>Contraste {contrast}&nbsp;% · Luminosité {brightness}&nbsp;%</span>
+            <button
+              type="button"
+              className={styles.contrastReset}
+              title="Remettre le contraste et la luminosité d'origine"
+              // Sans cela, le clic ferait aussi défiler les coupes.
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+              onClick={() => resetContrast(side)}
+            >
+              Réinitialiser
+            </button>
+          </div>
+        )}
       </div>
     );
   }, [handleMouseDown, handleMouseMove, handleMouseUp, handleDrop, 
       handleTouchStart, handleTouchMove, handleTouchEnd, getFolderName, getCurrentIndex, 
-      currentCase, loadingStates]);
+      currentCase, loadingStates, imageControls, resetContrast]);
 
   // 🚀 NOUVEAU : Fonction de rendu optimisée pour les thumbnails
   const renderFolderThumbnails = useCallback(() => {

@@ -180,3 +180,41 @@ test('windowing and zoom are still applied after switching view modes', async ()
   key(document.body, '1');
   expect(viewer().querySelector('img').style.filter).toBe('contrast(140%) brightness(120%)');
 });
+
+test('a changed contrast is shown, follows the series and can be reset without losing zoom', async () => {
+  await mount();
+  const drag = (shiftKey, x, y) => {
+    act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey, clientX: 100, clientY: 100 }));
+    act(() => Simulate.mouseMove(viewer(), { clientX: 100 + x, clientY: 100 + y }));
+    act(() => Simulate.mouseUp(viewer()));
+  };
+  expect(button('Réinitialiser')).toBeUndefined();
+  drag(false, 0, -100);
+  expect(button('Réinitialiser')).toBeUndefined();
+  drag(true, 18, -4);
+  expect(viewer().textContent).toContain('Contraste 136\u00a0% · Luminosité 108\u00a0%');
+  wheel(40);
+  expect(viewer().textContent).toContain('Contraste 136');
+  const { transform } = viewer().querySelector('img').style;
+  const before = position();
+  act(() => Simulate.mouseDown(button('Réinitialiser'), { button: 0, clientX: 0, clientY: 0 }));
+  act(() => Simulate.mouseMove(viewer(), { clientX: 0, clientY: 200 }));
+  expect(position()).toBe(before);
+  click(button('Réinitialiser'));
+  expect(viewer().querySelector('img').style.filter).toBe('contrast(100%) brightness(100%)');
+  expect(viewer().querySelector('img').style.transform).toBe(transform);
+  expect(button('Réinitialiser')).toBeUndefined();
+});
+
+test('each viewer resets its own contrast', async () => {
+  await mount();
+  key(document.body, '2');
+  ['left', 'right'].forEach(side => {
+    act(() => Simulate.mouseDown(viewer(side), { button: 2, shiftKey: true, clientX: 100, clientY: 100 }));
+    act(() => Simulate.mouseMove(viewer(side), { clientX: 120, clientY: 100 }));
+    act(() => Simulate.mouseUp(viewer(side)));
+  });
+  click(viewer('left').querySelector('button'));
+  expect(viewer('left').querySelector('img').style.filter).toBe('contrast(100%) brightness(100%)');
+  expect(viewer('right').querySelector('img').style.filter).toBe('contrast(140%) brightness(100%)');
+});
