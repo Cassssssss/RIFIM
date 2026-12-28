@@ -5,6 +5,7 @@ const CaseRating = require('../models/CaseRating'); // NOUVEAU : Import du modè
 const authMiddleware = require('../middleware/authMiddleware');
 const multer = require('multer');
 const path = require('path');
+const { randomUUID } = require('crypto');
 const fs = require('fs');
 const s3 = require('../src/utils/spacesConfig');
 
@@ -16,6 +17,13 @@ router.use(authMiddleware);
 
 // Dossier de stockage propre au cas : le titre ne suffit pas, plusieurs cas peuvent avoir le même
 const caseFolder = (caseDoc) => `rifim/${caseDoc._id}`;
+
+// Nom unique : un second envoi de "1.jpg" ne doit pas écraser le premier, qu'une copie peut encore utiliser.
+// L'identifiant va avant l'extension, car CaseImporter reconnaît ses fichiers au début de leur nom.
+const uniqueFileName = (file) => {
+  const { name, ext } = path.parse(file.originalname);
+  return `${name}.${randomUUID()}${ext}`;
+};
 
 // Clé Spaces d'une image à partir de son URL (enregistrée avec ou sans "https://" selon la configuration)
 const keyFromUrl = (url) => (typeof url === 'string' && url.match(/(?:^|\/)(rifim\/.+)$/)?.[1]) || null;
@@ -474,7 +482,7 @@ router.post('/:id/images', upload.array('images'), async (req, res) => {
     const uploadPromises = req.files.map(file => {
       const params = {
         Bucket: process.env.DO_SPACES_BUCKET,
-        Key: `${caseFolder(caseDoc)}/${folder}/${file.originalname}`,
+        Key: `${caseFolder(caseDoc)}/${folder}/${uniqueFileName(file)}`,
         Body: file.buffer,
         ACL: 'public-read'
       };
@@ -523,7 +531,7 @@ router.post('/:id/main-image', upload.single('mainImage'), async (req, res) => {
 
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `${caseFolder(caseDoc)}/main-image/${req.file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/main-image/${uniqueFileName(req.file)}`,
       Body: req.file.buffer,
       ACL: 'public-read'
     };
@@ -556,7 +564,7 @@ router.post('/:id/folder-main-image', upload.single('folderMainImage'), async (r
     const folder = req.body.folder;
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `${caseFolder(caseDoc)}/${folder}/folder-main-image/${req.file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/${folder}/folder-main-image/${uniqueFileName(req.file)}`,
       Body: req.file.buffer,
       ACL: 'public-read'
     };
@@ -695,10 +703,9 @@ router.post('/:id/sheet-images', upload.single('file'), async (req, res) => {
       return res.status(400).json({ message: 'Aucun fichier n\'a été téléchargé.' });
     }
 
-    const caseTitle = caseDoc.title.trim();
     const params = {
       Bucket: process.env.DO_SPACES_BUCKET,
-      Key: `rifim/${caseTitle}/fiche/${file.originalname}`,
+      Key: `${caseFolder(caseDoc)}/fiche/${uniqueFileName(file)}`,
       Body: file.buffer,
       ACL: 'public-read',
       ContentType: file.mimetype,

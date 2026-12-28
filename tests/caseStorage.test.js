@@ -232,3 +232,48 @@ test('supprimer une image efface son fichier, et seulement le sien', async () =>
   assert.deepEqual(updated.images.IRM, [`${ENDPOINT}/rifim/genou/IRM/11.jpg`]);
   assert.ok(files.has('rifim/genou/IRM/commun.jpg'));
 });
+
+// ==================== ENVOIS DE MÊME NOM ====================
+test('renvoyer une image sous le même nom ne change pas celle des copies', async () => {
+  const original = await createCase(alice, 'Genou', 'original');
+  await call(alice, 'PATCH', `/${original._id}/togglePublic`);
+  const { case: copy } = await call(bob, 'POST', `/${original._id}/copy`);
+
+  await call(alice, 'POST', `/${original._id}/images`, form('images', '1.jpg', 'nouveau', { folder: 'IRM' }));
+  await call(alice, 'POST', `/${original._id}/main-image`, form('mainImage', 'main.jpg', 'nouveau'));
+  const updated = await call(alice, 'POST', `/${original._id}/folder-main-image`,
+    form('folderMainImage', 'cover.jpg', 'nouveau', { folder: 'IRM' }));
+
+  assertStored(keysOf(copy), 'original');
+  assertStored([updated.images.IRM[1], updated.mainImage, updated.folderMainImages.IRM].map(keyOf), 'nouveau');
+});
+
+test('deux images de même nom dans un dossier restent distinctes, y compris à la suppression', async () => {
+  const { _id } = await call(alice, 'POST', '', { title: 'Genou', folders: [], images: {} });
+  await call(alice, 'POST', `/${_id}/folders`, { folderName: 'IRM' });
+  await call(alice, 'POST', `/${_id}/images`, form('images', '1.jpg', 'première', { folder: 'IRM' }));
+  const { images } = await call(alice, 'POST', `/${_id}/images`, form('images', '1.jpg', 'seconde', { folder: 'IRM' }));
+
+  // Le frontend désigne l'image à supprimer par le dernier segment de son URL
+  await call(alice, 'DELETE', `/${_id}/images`, { folder: 'IRM', fileName: images.IRM[1].split('/').pop() });
+
+  assert.deepEqual([...files.values()].map(String), ['première']);
+  assertStored([keyOf(images.IRM[0])], 'première');
+});
+
+test('les images de fiche de deux cas de même titre ne s\'écrasent pas', async () => {
+  const [a, b] = await Promise.all([alice, bob].map(user => call(user, 'POST', '', { title: 'Genou' })));
+  const first = await call(alice, 'POST', `/${a._id}/sheet-images`, form('file', 'schéma.png', 'fiche de A'));
+  const second = await call(bob, 'POST', `/${b._id}/sheet-images`, form('file', 'schéma.png', 'fiche de B'));
+
+  assertStored([keyOf(first.location)], 'fiche de A');
+  assertStored([keyOf(second.location)], 'fiche de B');
+});
+
+// CaseImporter reconnaît ainsi les lots déjà envoyés quand il reprend après une coupure
+test('le nom enregistré garde le début du nom d\'origine et son extension', async () => {
+  const { _id } = await call(alice, 'POST', '', { title: 'Genou', images: {} });
+  const { images } = await call(alice, 'POST', `/${_id}/images`, form('images', 'run1-1-0001.jpg', 'x', { folder: 'IRM' }));
+
+  assert.match(images.IRM[0], /\/run1-1-0001\.(.+\.)?jpg$/);
+});
