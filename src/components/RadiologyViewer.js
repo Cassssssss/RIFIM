@@ -6,6 +6,14 @@ import styles from './RadiologyViewer.module.css';
 import ViewerSettings from './ViewerSettings';
 import { accumulateSlices, readSensitivity, SENSITIVITY_STORAGE_KEY } from '../utils/viewerSensitivity';
 import { createPreloader, toCdnUrl, toOriginUrl } from '../utils/imagePreloader';
+import { nativeCssSize, readNativeSize, SIZE_STORAGE_KEY } from '../utils/nativeSize';
+
+// Donne au style « taille réelle » les dimensions de l'image affichée.
+const setNativeSize = (image) => {
+  if (!image?.naturalWidth) return;
+  image.style.setProperty('--native-width', `${nativeCssSize(image.naturalWidth)}px`);
+  image.style.setProperty('--native-height', `${nativeCssSize(image.naturalHeight)}px`);
+};
 
 // Composant simple sans cache complexe
 const CollapsibleImageGallery = memo(({ folder, images, onImageClick, onDeleteImage }) => {
@@ -646,6 +654,27 @@ function RadiologyViewer() {
     }));
   }, []);
 
+  const [nativeSize, setNativeSizeMode] = useState(readNativeSize);
+
+  // Changer de taille repart d'une image centrée et sans zoom, sinon « taille réelle » ne le serait pas.
+  const toggleNativeSize = useCallback(() => {
+    const next = !nativeSize;
+    setNativeSizeMode(next);
+    try {
+      localStorage.setItem(SIZE_STORAGE_KEY, next ? 'native' : 'fit');
+    } catch { /* Le choix reste valable jusqu'à la fermeture de la page. */ }
+    setImageControls(prev => Object.fromEntries(Object.entries(prev).map(([side, controls]) => [
+      side, { ...controls, scale: 1, translateX: 0, translateY: 0 }
+    ])));
+  }, [nativeSize]);
+
+  // Le zoom du navigateur ou un changement d'écran modifie la taille d'un pixel.
+  useEffect(() => {
+    const update = () => containerRef.current?.querySelectorAll('[data-viewer-side] img').forEach(setNativeSize);
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
   // ==================== 📧 NOUVEAU SYSTÈME DRAG & DROP MOBILE ====================
 
   // Fonction de gestion du début de drag (mobile uniquement pour dossiers)
@@ -1166,6 +1195,7 @@ function RadiologyViewer() {
           ref={viewerRef}
           className={styles.image} 
           alt={`Image médicale ${side}`}
+          onLoad={(e) => setNativeSize(e.currentTarget)}
           onError={(e) => {
             // Si le CDN ne répond pas, l'image reste disponible à son adresse d'origine.
             const originUrl = toOriginUrl(e.currentTarget.src);
@@ -1333,7 +1363,7 @@ function RadiologyViewer() {
   };
       
   return (
-    <div ref={containerRef} className={styles.container}>
+    <div ref={containerRef} className={`${styles.container} ${nativeSize && !isMobile ? styles.nativeSize : ''}`}>
       <div className={styles.content}>
         <div className={styles.layout}>
           {renderFolderThumbnails()}
@@ -1382,7 +1412,8 @@ function RadiologyViewer() {
               </ul>
             </div>
           )}
-          <ViewerSettings sensitivity={sensitivity} onChange={setSensitivity} isMobile={isMobile} containerRef={containerRef} />
+          <ViewerSettings sensitivity={sensitivity} onChange={setSensitivity} isMobile={isMobile} containerRef={containerRef}
+            nativeSize={nativeSize} onToggleNativeSize={toggleNativeSize} />
         </div>
         <div className={styles.viewerActions}>
           {/* 🆕 NOUVEAU : Bouton pour les infos cliniques */}

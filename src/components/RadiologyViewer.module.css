@@ -513,6 +513,17 @@
   }
 }
 
+/* Taille réelle : jamais agrandie, réduite seulement si elle dépasse la vue. */
+.nativeSize .image {
+  width: min(100%, var(--native-width, 100%));
+  height: min(100%, var(--native-height, 100%));
+}
+
+/* Icône seule quand la barre du bas manque de place. */
+@media (max-width: 1500px) {
+  .sizeLabel { display: none; }
+}
+
 /* 🚀 OPTIMISATION : Préchargement invisible des images */
 .image-preloader {
   position: absolute;
