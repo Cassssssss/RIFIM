@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom';
 import axios from '../utils/axiosConfig';
 import { StarHalf, Edit, Save, Upload, X, Folder, Image as ImageIcon, File, ArrowUp, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Trash2, Plus, FileText } from 'lucide-react';
 import ImageViewer from '../components/ImageViewer';
+import CaseImporter from '../components/CaseImporter';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ErrorMessage from '../components/ErrorMessage';
 import * as S from './CasesPage.styles';
@@ -706,6 +707,11 @@ function CasesPage() {
     }
   }, [newCaseTitle]);
 
+  const handleImported = useCallback((importedCase) => {
+    setCases(prevCases => [importedCase, ...prevCases.filter(c => c._id !== importedCase._id)]);
+    setSelectedCase(importedCase);
+  }, []);
+
   const addNewFolder = useCallback(async () => {
     if (!selectedCase || newFolderName.trim() === '') return;
     setIsLoading(true);
@@ -1043,6 +1049,8 @@ const handleReorderImages = useCallback(async (folder, reorderedImages) => {
   return (
     <ModernPageContainer>
       <ModernTitle>Gérer les cas</ModernTitle>
+
+      <CaseImporter selectedCase={selectedCase} onImported={handleImported} />
   
       <ModernSearchInput
         type="text"

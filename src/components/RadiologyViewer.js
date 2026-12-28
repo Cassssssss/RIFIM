@@ -5,6 +5,7 @@ import axios from '../utils/axiosConfig';
 import styles from './RadiologyViewer.module.css';
 import ViewerSettings from './ViewerSettings';
 import { accumulateSlices, readSensitivity, SENSITIVITY_STORAGE_KEY } from '../utils/viewerSensitivity';
+import { createPreloader, toCdnUrl, toOriginUrl } from '../utils/imagePreloader';
 
 // Composant simple sans cache complexe
 const CollapsibleImageGallery = memo(({ folder, images, onImageClick, onDeleteImage }) => {
@@ -142,39 +143,22 @@ function RadiologyViewer() {
   // 🚀 NOUVEAU : Fonction pour obtenir l'URL d'une image
   const getImageUrl = useCallback((imagePath) => {
     if (!imagePath) return null;
-    return imagePath.startsWith('http') ? imagePath : `${process.env.REACT_APP_SPACES_URL}/${imagePath}`;
+    return toCdnUrl(imagePath.startsWith('http') ? imagePath : `${process.env.REACT_APP_SPACES_URL}/${imagePath}`);
   }, []);
 
-  // 🚀 NOUVEAU : Fonction de préchargement intelligent SIMPLIFIÉE
-  const preloadAdjacentImages = useCallback((folder, currentIndex, side) => {
-    if (!currentCase?.images?.[folder]) return;
-    
-    const images = currentCase.images[folder];
-    const preloadRange = 5; // Toujours précharger 5 images avant/après
-    
-    // Créer les images en mémoire pour les précharger
-    for (let i = 1; i <= preloadRange; i++) {
-      // Images suivantes
-      if (currentIndex + i < images.length) {
-        const nextUrl = getImageUrl(images[currentIndex + i]);
-        if (nextUrl && !imageCache.has(nextUrl)) {
-          const img = new Image();
-          img.src = nextUrl;
-          imageCache.set(nextUrl, true);
-        }
-      }
-      
-      // Images précédentes
-      if (currentIndex - i >= 0) {
-        const prevUrl = getImageUrl(images[currentIndex - i]);
-        if (prevUrl && !imageCache.has(prevUrl)) {
-          const img = new Image();
-          img.src = prevUrl;
-          imageCache.set(prevUrl, true);
-        }
-      }
-    }
-  }, [currentCase, getImageUrl]);
+  // La séquence ouverte se charge en entier, puis les autres en arrière-plan.
+  // Sur téléphone, seulement les séquences ouvertes : un examen complet pèse des dizaines de Mo.
+  const preloaderRef = useRef(null);
+  useEffect(() => {
+    if (!currentCase) return undefined;
+    const preloader = createPreloader({
+      folders: currentCase.folders || [],
+      imagesOf: (folder) => (currentCase.images?.[folder] || []).map(getImageUrl),
+      onlyOpened: isMobile || Boolean(navigator.connection?.saveData)
+    });
+    preloaderRef.current = preloader;
+    return () => preloader.stop();
+  }, [currentCase, getImageUrl, isMobile]);
 
   // ==================== FONCTION loadImage SIMPLIFIÉE ==================== 
   
@@ -184,8 +168,7 @@ function RadiologyViewer() {
     const imagePath = currentCase.images[folder][index];
     if (!imagePath) return;
     
-    const imageUrl = imagePath.startsWith('http') ? 
-      imagePath : `${process.env.REACT_APP_SPACES_URL}/${imagePath}`;
+    const imageUrl = getImageUrl(imagePath);
     
     let imageElement;
     switch(side) {
@@ -242,32 +225,9 @@ function RadiologyViewer() {
           break;
       }
       
-      // Précharger les images suivantes et précédentes
-      const images = currentCase.images[folder];
-      if (images) {
-        // Précharger les 3 suivantes
-        for (let i = 1; i <= 3; i++) {
-          if (index + i < images.length) {
-            const nextPath = images[index + i];
-            const nextUrl = nextPath.startsWith('http') ? 
-              nextPath : `${process.env.REACT_APP_SPACES_URL}/${nextPath}`;
-            const img = new Image();
-            img.src = nextUrl;
-          }
-        }
-        // Précharger les 3 précédentes
-        for (let i = 1; i <= 3; i++) {
-          if (index - i >= 0) {
-            const prevPath = images[index - i];
-            const prevUrl = prevPath.startsWith('http') ? 
-              prevPath : `${process.env.REACT_APP_SPACES_URL}/${prevPath}`;
-            const img = new Image();
-            img.src = prevUrl;
-          }
-        }
-      }
+      preloaderRef.current?.focus(folder, index, Object.values(displayedImages.current).map(shown => shown.folder));
     }
-  }, [currentCase]);
+  }, [currentCase, getImageUrl]);
 
   // ==================== FONCTION handleScroll ==================== 
   
@@ -931,28 +891,10 @@ function RadiologyViewer() {
     e.preventDefault();
     e.stopPropagation();
     
-    let targetSide = 'single';
-    
-    if (viewMode === 2) {
-      const viewers = document.querySelectorAll(`.${styles.viewerHalf}`);
-      const leftViewer = viewers[0];
-      const rightViewer = viewers[1];
-      
-      if (e.target.closest(`.${styles.viewer}`) === rightViewer) {
-        targetSide = 'right';
-      } else {
-        targetSide = 'left';
-      }
-    } else if (viewMode === 3 || viewMode === 4) {
-      const viewerElement = e.target.closest(`.${styles.viewer}`);
-      if (viewerElement) {
-        const viewerClass = viewerElement.className;
-        if (viewerClass.includes('topLeft')) targetSide = 'topLeft';
-        else if (viewerClass.includes('topRight')) targetSide = 'topRight';
-        else if (viewerClass.includes('bottomLeft')) targetSide = 'bottomLeft';
-        else if (viewerClass.includes('bottomRight')) targetSide = 'bottomRight';
-      }
-    }
+    // La vue survolée est lue sur l'attribut data-viewer-side, présent dans tous les modes.
+    const targetSide = e.target.closest('[data-viewer-side]')?.dataset.viewerSide
+      || (viewMode === 1 ? 'single' : viewMode === 2 ? 'left' : null);
+    if (!targetSide) return;
     
     if (e.ctrlKey || e.metaKey) {
       handleZoom(targetSide, -e.deltaY);
@@ -1112,7 +1054,8 @@ function RadiologyViewer() {
     applyImageTransforms('topRight');
     applyImageTransforms('bottomLeft');
     applyImageTransforms('bottomRight');
-  }, [imageControls, applyImageTransforms]);
+    // viewMode : changer de mode recrée les <img>, il faut leur réappliquer les réglages.
+  }, [imageControls, applyImageTransforms, viewMode]);
 
   // ==================== FONCTIONS HELPER ====================
 
@@ -1214,6 +1157,11 @@ function RadiologyViewer() {
           ref={viewerRef}
           className={styles.image} 
           alt={`Image médicale ${side}`}
+          onError={(e) => {
+            // Si le CDN ne répond pas, l'image reste disponible à son adresse d'origine.
+            const originUrl = toOriginUrl(e.currentTarget.src);
+            if (originUrl !== e.currentTarget.src) e.currentTarget.src = originUrl;
+          }}
         />
       </div>
     );
