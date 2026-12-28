@@ -218,3 +218,39 @@ test('each viewer resets its own contrast', async () => {
   expect(viewer('left').querySelector('img').style.filter).toBe('contrast(100%) brightness(100%)');
   expect(viewer('right').querySelector('img').style.filter).toBe('contrast(140%) brightness(100%)');
 });
+
+test('images keep their native size until "Ajuster" is chosen, which clears zoom but not contrast', async () => {
+  await mount();
+  const image = viewer().querySelector('img');
+  const container = host.firstChild;
+  Object.defineProperty(image, 'naturalWidth', { value: 648, configurable: true });
+  Object.defineProperty(image, 'naturalHeight', { value: 512, configurable: true });
+  act(() => { Simulate.load(image); });
+  expect(image.style.getPropertyValue('--native-width')).toBe('648px');
+  expect(image.style.getPropertyValue('--native-height')).toBe('512px');
+  expect(container.className).toContain('nativeSize');
+  const drag = shiftKey => {
+    act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey, clientX: 100, clientY: 100 }));
+    act(() => Simulate.mouseMove(viewer(), { clientX: 110, clientY: 80 }));
+    act(() => Simulate.mouseUp(viewer()));
+  };
+  drag(false);
+  drag(true);
+  expect(image.style.transform).not.toContain('scale(1)');
+  click(button('Ajuster'));
+  expect(container.className).not.toContain('nativeSize');
+  expect(image.style.transform).toBe('scale(1) translate(0px, 0px)');
+  expect(image.style.filter).toBe('contrast(120%) brightness(140%)');
+  expect(localStorage.getItem('rifim.viewer.size.v1')).toBe('fit');
+  click(button('Taille réelle'));
+  expect(container.className).toContain('nativeSize');
+});
+
+test('phones keep images fitted to the screen', async () => {
+  mobile = true;
+  Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+  Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+  await mount();
+  expect(host.firstChild.className).not.toContain('nativeSize');
+  expect(button('Ajuster')).toBeUndefined();
+});

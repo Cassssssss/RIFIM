@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SlidersHorizontal, Maximize, Minimize, X } from 'lucide-react';
+import { SlidersHorizontal, Maximize, Minimize, Expand, Shrink, X } from 'lucide-react';
 import { DEFAULT_SENSITIVITY } from '../utils/viewerSensitivity';
 import styles from './RadiologyViewer.module.css';
 
-export default function ViewerSettings({ sensitivity, onChange, isMobile, containerRef }) {
+export default function ViewerSettings({ sensitivity, onChange, isMobile, containerRef, nativeSize, onToggleNativeSize }) {
   const [open, setOpen] = useState(false);
   const [desktop, setDesktop] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -80,6 +80,14 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
         <button type="button" className={styles.settingsButton} onClick={toggleFullscreen} aria-pressed={fullscreen}>
           {fullscreen ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
           {fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+        </button>
+      )}
+      {!isMobile && (
+        <button type="button" className={styles.settingsButton} onClick={onToggleNativeSize}
+          aria-label={nativeSize ? 'Ajuster' : 'Taille réelle'}
+          title={nativeSize ? "Agrandir les images à la taille de l'écran" : 'Afficher les images à leur taille réelle, sans les agrandir'}>
+          {nativeSize ? <Expand size={16} aria-hidden="true" /> : <Shrink size={16} aria-hidden="true" />}
+          <span className={styles.sizeLabel}>{nativeSize ? 'Ajuster' : 'Taille réelle'}</span>
         </button>
       )}
       {error && <p className={styles.fullscreenError} role="alert">{error}</p>}
