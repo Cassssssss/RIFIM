@@ -8,7 +8,7 @@ const AHEAD = 60; // coupes préparées autour de celle affichée
 
 // Coupe redessinée à partir de ses densités, posée exactement sur le JPG.
 // Comme le JPG, elle garde la coupe précédente à l'écran tant que la suivante n'est pas arrivée.
-export default function WindowedImage({ store, folder, urls, index, window, transform, onError }) {
+export default function WindowedImage({ store, folder, urls, index, window, transform, filter, onError }) {
   const canvasRef = useRef(null);
   const url = urls[index];
   const { center, width } = window;
@@ -35,5 +35,5 @@ export default function WindowedImage({ store, folder, urls, index, window, tran
     store.preload(folder, aroundIndex(urls.length, index).slice(1, AHEAD).map(position => urls[position]));
   }, [store, folder, urls, index]);
 
-  return <canvas ref={canvasRef} className={`${styles.image} ${styles.windowedImage}`} style={{ transform }} aria-hidden="true" />;
+  return <canvas ref={canvasRef} className={`${styles.image} ${styles.windowedImage}`} style={{ transform, filter }} aria-hidden="true" />;
 }

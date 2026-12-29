@@ -1,4 +1,4 @@
-import { axisLength, buildVolume, samplePlane, sliceGaps, toIndex, toOutput } from './volume';
+import { axisLength, buildVolume, samplePlane, sliceGaps, toIndex, toOutput, guessAcquisition } from './volume';
 
 // Volume fictif dont la valeur dépend seulement de la place dans le patient : on connaît la réponse en tout point.
 const COLUMNS = 20;
@@ -89,11 +89,12 @@ test('cliquer puis redessiner le repère revient au même endroit', () => {
   }));
 });
 
-test('JPG sans position : l\'écart est réglable et le plan n\'est pas inventé', () => {
+test('JPG sans position : les trois plans viennent du plan annoncé, sans inventer la droite ni la gauche', () => {
   const images = stack({ ...AXIAL, depths: regular }).map(slice => ({ ...slice, position: null, orientation: null, spacing: null }));
   const volume = buildVolume(images, { ratio: 3 });
   expect(volume.known).toBe(false);
-  expect(volume.planes.map(({ label }) => label)).toEqual(['Images d\'origine', 'Recoupe horizontale', 'Recoupe verticale']);
+  expect(volume.planes.map(({ key }) => key)).toEqual(['axial', 'coronal', 'sagittal']);
+  expect(volume.planes.every(({ edges }) => edges === null)).toBe(true);
   expect(axisLength(volume, 2)).toBe(28);
   const top = (options) => {
     const recut = buildVolume(images, { ratio: 3, ...options });
@@ -111,4 +112,37 @@ test('ce qui n\'est pas un volume est refusé avec une explication', () => {
   expect(() => buildVolume(change(3, { rows: 15 }))).toThrow('même taille');
   expect(() => buildVolume(change(3, { orientation: [0, 1, 0, 0, 0, -1] }))).toThrow('même orientation');
   expect(() => buildVolume(change(3, { position: slices[2].position }))).toThrow('même endroit');
+});
+
+test('JPG sagittaux ou coronaux : les images d\'origine restent droites et les recoupes ont la tête en haut', () => {
+  const images = stack({ ...AXIAL, depths: regular }).map(slice => ({ ...slice, position: null, orientation: null, spacing: null }));
+  const planesOf = (acquisition) => Object.fromEntries(buildVolume(images, { acquisition }).planes.map(plane => [plane.key, plane]));
+  const forward = (axis) => ({ axis, flip: false });
+  ['axial', 'coronal', 'sagittal'].forEach((acquisition) => {
+    const volume = buildVolume(images, { acquisition });
+    expect(volume.planes[0]).toMatchObject({ key: acquisition, fixed: 2, h: forward(0), v: forward(1) });
+    expect(volume.planes.map(({ fixed }) => fixed).sort()).toEqual([0, 1, 2]);
+  });
+  // Colonnes d'un sagittal = avant vers arrière ; lignes = haut vers bas ; coupes = de droite à gauche.
+  expect(planesOf('sagittal').axial).toMatchObject({ fixed: 1, h: forward(2), v: forward(0) });
+  expect(planesOf('sagittal').coronal).toMatchObject({ fixed: 0, h: forward(2), v: forward(1) });
+  expect(planesOf('coronal').axial).toMatchObject({ fixed: 1, h: forward(0), v: forward(2) });
+  expect(planesOf('coronal').sagittal).toMatchObject({ fixed: 0, h: forward(2), v: forward(1) });
+});
+
+test('l\'écart estimé donne des proportions plausibles à une série fine comme à une série épaisse', () => {
+  const images = (count) => Array.from({ length: count }, () => ({ rows: 512, columns: 512, samples: new Uint8Array(1), slope: 1, intercept: 0 }));
+  const depthOver = (count) => axisLength(buildVolume(images(count)), 2) / 512;
+  expect(depthOver(160)).toBeCloseTo(0.7, 1);
+  expect(depthOver(35)).toBeCloseTo(0.7, 1);
+  expect(depthOver(8)).toBeLessThan(0.3); // peu de coupes : elles ne couvrent pas toute l'épaisseur
+});
+
+test('le plan d\'une série se lit dans son nom', () => {
+  const plans = {
+    sagittal: ['DESS 3D SAG', 'T2SAG', 'sag_t1', 'Sagittale T2', 'SAGT2 FS'],
+    coronal: ['COR T1', 'T2COR', 'CORT2', 'Coronal DP', 'Coronale', 'frontale STIR'],
+    axial: ['TSE AX IW FS', 'Passage portal', 'Corticale', 'Coronaires', 'Score calcique', 'Séquence 1', '']
+  };
+  Object.entries(plans).forEach(([plan, names]) => names.forEach(name => expect([name, guessAcquisition(name)]).toEqual([name, plan])));
 });

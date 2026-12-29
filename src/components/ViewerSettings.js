@@ -43,10 +43,10 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
         triggerRef.current?.focus();
       }
     };
-    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('pointerdown', dismiss, true); // même si l'image garde le clic pour elle
     document.addEventListener('keydown', escape);
     return () => {
-      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('pointerdown', dismiss, true);
       document.removeEventListener('keydown', escape);
     };
   }, [open]);

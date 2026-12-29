@@ -7,13 +7,18 @@ import ViewerSettings from './ViewerSettings';
 import MprViewer from './MprViewer';
 import WindowedImage from './WindowedImage';
 import WindowControls from './WindowControls';
+import SliceMarks from './SliceMarks';
+import ViewerTools, { ToolHint } from './ViewerTools';
 import { accumulateSlices, readSensitivity, SENSITIVITY_STORAGE_KEY } from '../utils/viewerSensitivity';
 import { createPreloader, toCdnUrl, toOriginUrl } from '../utils/imagePreloader';
 import { readNativeSize, setNativeSize, SIZE_STORAGE_KEY } from '../utils/nativeSize';
 import { createSliceStore, usesDensity } from '../utils/sliceStore';
 import { isCtDensity } from '../utils/density';
 import { adjustWindow } from '../utils/windowing';
-import { MIN_SLICES } from '../utils/volume';
+import { guessAcquisition, MIN_SLICES } from '../utils/volume';
+import { isShortcut, PLANE_KEYS } from '../utils/keyboard';
+import useMarks from '../utils/useMarks';
+import useStored from '../utils/useStored';
 
 const transformOf = ({ scale, translateX, translateY }) => `scale(${scale}) translate(${translateX}px, ${translateY}px)`;
 
@@ -181,6 +186,19 @@ function RadiologyViewer() {
   }, [currentCase, isMobile, failedDensities]);
 
   const [mprFolder, setMprFolder] = useState(null);
+  const [mprPlane, setMprPlane] = useState(null); // plan à montrer en grand à l'ouverture ; sinon, les images d'origine
+  const [mprLines, setMprLines] = useState(true);
+  const toggleMprLines = useCallback(() => setMprLines(shown => !shown), []);
+  const [mprLayouts, setMprLayouts] = useStored(`rifim.viewer.mpr.v2:${caseId}`); // plan et sens des séquences en JPG
+  const openMpr = useCallback((folder, plane = null) => {
+    if (!currentCase?.images?.[folder]?.length) return;
+    setMprPlane(plane);
+    setMprFolder(folder);
+  }, [currentCase]);
+  const mainFolder = viewMode <= 2 ? currentFolderLeft : currentFolderTopLeft;
+
+  const annotations = useMarks(caseId);
+  const [negative, setNegative] = useState(false);
 
   // ==================== FONCTION loadImage SIMPLIFIÉE ==================== 
   
@@ -320,9 +338,9 @@ function RadiologyViewer() {
     
     if (imageElement && controls) {
       imageElement.style.transform = `scale(${controls.scale}) translate(${controls.translateX}px, ${controls.translateY}px)`;
-      imageElement.style.filter = `contrast(${controls.contrast}%) brightness(${controls.brightness}%)`;
+      imageElement.style.filter = `contrast(${controls.contrast}%) brightness(${controls.brightness}%)${negative ? ' invert(1)' : ''}`;
     }
-  }, [imageControls]);
+  }, [imageControls, negative]);
 
   const handleZoom = useCallback((side, deltaY) => {
     const zoomSensitivity = isMobile ? 0.002 : 0.001;
@@ -691,9 +709,14 @@ function RadiologyViewer() {
   }, []);
 
   const [nativeSize, setNativeSizeMode] = useState(readNativeSize);
+  const [mprNativeSize, setMprNativeSize] = useState(false); // dans le MPR, chaque image remplit d'abord sa case
 
   // Changer de taille repart d'une image centrée et sans zoom, sinon « taille réelle » ne le serait pas.
   const toggleNativeSize = useCallback(() => {
+    if (mprFolder) {
+      setMprNativeSize(native => !native);
+      return;
+    }
     const next = !nativeSize;
     setNativeSizeMode(next);
     try {
@@ -702,7 +725,7 @@ function RadiologyViewer() {
     setImageControls(prev => Object.fromEntries(Object.entries(prev).map(([side, controls]) => [
       side, { ...controls, scale: 1, translateX: 0, translateY: 0 }
     ])));
-  }, [nativeSize]);
+  }, [nativeSize, mprFolder]);
 
   // Le zoom du navigateur ou un changement d'écran modifie la taille d'un pixel.
   useEffect(() => {
@@ -892,12 +915,27 @@ function RadiologyViewer() {
     e.preventDefault();
   }, [isMobile, densityUrl, store, reportFailure]);
 
+  const handleMouseUp = useCallback(() => {
+    if (isMobile) return;
+    setIsDragging(false);
+    setIsPanning(false);
+    setIsZooming(false);
+    setIsAdjustingContrast(false);
+    // 🔧 CORRECTION : Reset le side stocké
+    currentDragSideRef.current = null;
+  }, [isMobile]);
+
   const handleMouseMove = useCallback((e, side) => {
     if (isMobile) return;
     
     // 🔧 CORRECTION : Ne traiter que si on est vraiment en train de faire une action
     if (!isPanning && !isZooming && !isAdjustingContrast && !isDragging) {
       return; // Ne rien faire si aucune action n'est en cours
+    }
+    // Un clic relâché hors de la page n'est pas toujours signalé : sans bouton enfoncé, le geste est fini.
+    if (!e.buttons) {
+      handleMouseUp();
+      return;
     }
     
     // 🔧 CORRECTION : Utiliser le side stocké au mousedown
@@ -918,17 +956,7 @@ function RadiologyViewer() {
 
     setStartX(e.clientX);
     setStartY(e.clientY);
-  }, [isPanning, isZooming, isAdjustingContrast, isDragging, startX, startY, handlePan, handleZoom, handleContrast, handleScroll, isMobile]);
-
-  const handleMouseUp = useCallback(() => {
-    if (isMobile) return;
-    setIsDragging(false);
-    setIsPanning(false);
-    setIsZooming(false);
-    setIsAdjustingContrast(false);
-    // 🔧 CORRECTION : Reset le side stocké
-    currentDragSideRef.current = null;
-  }, [isMobile]);
+  }, [isPanning, isZooming, isAdjustingContrast, isDragging, startX, startY, handlePan, handleZoom, handleContrast, handleScroll, handleMouseUp, isMobile]);
 
   // 🔧 CORRECTION : Ajouter un handler global pour mouseup
   useEffect(() => {
@@ -1035,6 +1063,16 @@ function RadiologyViewer() {
         sides.forEach(side => handleScroll(event.key === 'ArrowDown' ? 1 : -1, false, side, true));
         return;
       }
+      if (!isShortcut(event)) return;
+      const letter = event.key?.toLowerCase();
+      if (letter === 'v') {
+        setMprFolder(null);
+        return;
+      }
+      if (!mprFolder && (letter === 'm' || PLANE_KEYS[letter])) {
+        openMpr(mainFolder, PLANE_KEYS[letter]); // une fois ouvert, le MPR gère lui-même A, C et S
+        return;
+      }
       if (event.key === "&" || event.key === "1") {
         setMprFolder(null);
         setViewMode(1);
@@ -1054,7 +1092,7 @@ function RadiologyViewer() {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [handleScroll, viewMode, isMobile, mprFolder]);
+  }, [handleScroll, viewMode, isMobile, mprFolder, mainFolder, openMpr]);
 
   // Effect pour charger le cas
   useEffect(() => {
@@ -1250,7 +1288,11 @@ function RadiologyViewer() {
         />
         {window && (
           <WindowedImage store={store} folder={folderName} urls={currentCase.images[folderName]} index={currentIndex}
-            window={window} transform={transformOf(controls)} onError={reportFailure} />
+            window={window} transform={transformOf(controls)} filter={negative ? 'invert(1)' : undefined} onError={reportFailure} />
+        )}
+        {!isMobile && totalImages > 0 && (
+          <SliceMarks store={store} folder={folderName} url={currentCase.images[folderName][currentIndex]} index={currentIndex}
+            isDensity={Boolean(density)} elementRef={viewerRef} controls={controls} annotations={annotations} />
         )}
         <WindowControls window={window} contrast={Math.round(controls.contrast)} brightness={Math.round(controls.brightness)}
           onWindow={isCtDensity(density) ? (next) => setWindow(side, folderName, next) : undefined}
@@ -1259,7 +1301,7 @@ function RadiologyViewer() {
     );
   }, [handleMouseDown, handleMouseMove, handleMouseUp, handleDrop, 
       handleTouchStart, handleTouchMove, handleTouchEnd, getFolderName, getCurrentIndex, 
-      currentCase, loadingStates, imageControls, resetContrast, densityUrl, store, setWindow, reportFailure]);
+      currentCase, loadingStates, imageControls, resetContrast, densityUrl, store, setWindow, reportFailure, negative, isMobile, annotations]);
 
   // 🚀 NOUVEAU : Fonction de rendu optimisée pour les thumbnails
   const renderFolderThumbnails = useCallback(() => {
@@ -1382,8 +1424,14 @@ function RadiologyViewer() {
 
   if (!currentCase) return <div>Chargement...</div>;
 
-  const mainFolder = viewMode <= 2 ? currentFolderLeft : currentFolderTopLeft;
+  const showsNativeSize = mprFolder ? mprNativeSize : nativeSize;
   const canOpenMpr = (currentCase.images?.[mainFolder]?.length || 0) >= MIN_SLICES;
+  // Un DICOM indique son plan et son échelle ; pour un JPG, le plan se devine à son nom et se corrige dans les outils.
+  const isJpgMpr = Boolean(mprFolder) && !currentCase.images[mprFolder].every(usesDensity);
+  const mprLayout = { acquisition: guessAcquisition(mprFolder || ''), reversed: false, ...mprLayouts[mprFolder] };
+  const toolFolder = mprFolder || mainFolder;
+  const toolUrl = currentCase.images?.[toolFolder]?.[0];
+  const needsScale = !usesDensity(toolUrl) || store.peek(toolUrl)?.spacing === null;
   // Le MPR s'ouvre avec le fenêtrage déjà réglé sur cette séquence.
   const windowIn = (folder) => {
     const { center, width } = Object.values(imageControls).find(({ window }) => window?.folder === folder)?.window || {};
@@ -1409,7 +1457,7 @@ function RadiologyViewer() {
   };
       
   return (
-    <div ref={containerRef} className={`${styles.container} ${nativeSize && !isMobile ? styles.nativeSize : ''}`}>
+    <div ref={containerRef} className={`${styles.container} ${showsNativeSize && !isMobile ? styles.nativeSize : ''}`}>
       <div className={styles.content}>
         <div className={styles.layout}>
           {renderFolderThumbnails()}
@@ -1418,11 +1466,13 @@ function RadiologyViewer() {
             {renderMainViewer()}
           </div>
           {mprFolder && (
-            <MprViewer key={mprFolder} store={store} caseId={caseId} folder={mprFolder}
+            <MprViewer key={mprFolder} store={store} folder={mprFolder} startPlane={mprPlane} layout={mprLayout}
+              showLines={mprLines} onToggleLines={toggleMprLines} negative={negative} annotations={annotations}
               urls={currentCase.images[mprFolder]} startWindow={windowIn(mprFolder)}
-              sensitivity={sensitivity} nativeSize={nativeSize} />
+              sensitivity={sensitivity} nativeSize={mprNativeSize} />
           )}
         </div>
+        <ToolHint annotations={annotations} inMpr={Boolean(mprFolder)} />
       </div>
 
       <div className={styles.bottomBar}>
@@ -1455,20 +1505,34 @@ function RadiologyViewer() {
                     <li><strong>2 (é)</strong> Mode 2 viewers</li>
                     <li><strong>3 (")</strong> Mode 3 viewers</li>
                     <li><strong>4 (')</strong> Mode 4 viewers</li>
+                    <li><strong>M</strong> Ouvrir le MPR</li>
+                    <li><strong>A, C, S</strong> MPR en axial, coronal ou sagittal</li>
+                    <li><strong>V</strong> Revenir à la visionneuse</li>
                     <li><strong>↑ ↓</strong> Navigation synchronisée</li>
                     <li><strong>Shift + clic gauche</strong> Déplacer</li>
                     <li><strong>Clic droit</strong> Zoom</li>
                     <li><strong>Shift + clic droit</strong> Contraste (↔) et Luminosité (↕) ; fenêtrage sur un DICOM</li>
                     <li><strong>Clic gauche dans le MPR</strong> Défiler les coupes, ou déplacer le repère sous la souris</li>
+                    <li><strong>Double-clic dans le MPR</strong> Afficher une vue seule, puis revenir</li>
                     <li><strong>R dans le MPR</strong> Afficher ou cacher les repères</li>
                     <li><strong>Coin bas gauche d'une recoupe</strong> La glisser dans la grande vue</li>
+                    <li><strong>Outils</strong> Règle, angles, surface, densité, flèche… ; Échap pour annuler</li>
                   </>
                 )}
               </ul>
             </div>
           )}
           <ViewerSettings sensitivity={sensitivity} onChange={setSensitivity} isMobile={isMobile} containerRef={containerRef}
-            nativeSize={nativeSize} onToggleNativeSize={toggleNativeSize} />
+            nativeSize={showsNativeSize} onToggleNativeSize={toggleNativeSize} />
+          {!isMobile && (
+            <ViewerTools annotations={annotations} needsScale={needsScale} negative={negative} onNegative={setNegative}
+              mpr={mprFolder ? {
+                showLines: mprLines,
+                onToggleLines: toggleMprLines,
+                layout: isJpgMpr ? mprLayout : null,
+                onLayout: (changes) => setMprLayouts({ [mprFolder]: { ...mprLayout, ...changes } })
+              } : null} />
+          )}
         </div>
         <div className={styles.viewerActions}>
           {/* 🆕 NOUVEAU : Bouton pour les infos cliniques */}
@@ -1487,10 +1551,10 @@ function RadiologyViewer() {
               className={styles.responseButton}
               aria-pressed={Boolean(mprFolder)}
               disabled={!mprFolder && !canOpenMpr}
-              title={mprFolder ? 'Revenir aux images' : canOpenMpr
-                ? 'Recouper la séquence dans les trois plans'
+              title={mprFolder ? 'Revenir aux images (touche V)' : canOpenMpr
+                ? 'Recouper la séquence dans les trois plans (touche M)'
                 : `Le MPR demande une séquence d'au moins ${MIN_SLICES} coupes`}
-              onClick={() => setMprFolder(mprFolder ? null : mainFolder)}
+              onClick={() => (mprFolder ? setMprFolder(null) : openMpr(mainFolder))}
             >
               <Box size={16} aria-hidden="true" /> {mprFolder ? 'Quitter le MPR' : 'MPR'}
             </button>
