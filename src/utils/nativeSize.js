@@ -15,3 +15,12 @@ export function readNativeSize() {
 export function nativeCssSize(pixels, ratio = window.devicePixelRatio || 1) {
   return pixels * Math.max(1, Math.floor(ratio + 0.25)) / ratio;
 }
+
+// Donne au style « taille réelle » les dimensions de l'image affichée (balise <img> ou <canvas>).
+export function setNativeSize(element) {
+  const width = element?.naturalWidth || element?.width;
+  const height = element?.naturalHeight || element?.height;
+  if (!width || !height) return;
+  element.style.setProperty('--native-width', `${nativeCssSize(width)}px`);
+  element.style.setProperty('--native-height', `${nativeCssSize(height)}px`);
+}

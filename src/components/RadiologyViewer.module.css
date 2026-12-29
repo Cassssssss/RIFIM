@@ -522,6 +522,7 @@
 /* Icône seule quand la barre du bas manque de place. */
 @media (max-width: 1500px) {
   .sizeLabel { display: none; }
+  .bottomBar .viewerActions > * { padding-inline: 13px; }
 }
 
 /* 🚀 OPTIMISATION : Préchargement invisible des images */
@@ -584,16 +585,12 @@
 
 /* Visible seulement quand le contraste ou la luminosité ont été modifiés. */
 .contrastBadge {
-  position: absolute;
-  bottom: 12px; /* en haut, un nom de séquence long serait recouvert */
-  right: 12px;
-  z-index: 10;
+  margin-left: auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px 10px;
-  max-width: calc(100% - 24px);
   padding: 6px 6px 6px 12px;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 8px;
@@ -615,6 +612,81 @@
 }
 .contrastReset:hover { background: rgba(255, 255, 255, 0.26); }
 .contrastReset:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ==================== FENÊTRAGE ET MPR ==================== */
+/* Posée exactement sur le JPG, invisible jusqu'à son premier dessin. */
+.windowedImage { position: absolute; inset: 0; margin: auto; visibility: hidden; }
+
+/* En bas : en haut, un nom de séquence long serait recouvert. Sur deux lignes si la vue est étroite. */
+.windowControls {
+  position: absolute;
+  inset: auto 12px 12px;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: none;
+}
+.windowControls > * { pointer-events: auto; }
+
+.presetSelect {
+  max-width: 100%;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 8px;
+  background: #18181b;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.presetSelect:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.mpr { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mprPlanes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 3fr) minmax(0, 2fr);
+}
+.mprMain { grid-row: 1 / -1; }
+.mprPlane { width: 100%; cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mprStage { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.mprLines { position: absolute; inset: 0; margin: auto; }
+.mprLines line { stroke-width: 1px; vector-effect: non-scaling-stroke; opacity: .75; }
+.mprDot { display: inline-block; width: 9px; height: 9px; margin-right: 7px; border-radius: 50%; }
+.mprEdge {
+  position: absolute;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-shadow: 0 0 3px #000, 0 0 3px #000;
+  pointer-events: none;
+}
+.edgeLeft { left: 10px; top: 50%; transform: translateY(-50%); }
+.edgeRight { right: 10px; top: 50%; transform: translateY(-50%); }
+.edgeTop { top: 8px; left: 50%; transform: translateX(-50%); }
+.edgeBottom { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.mprBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; line-height: 1.4; }
+.mprBar label { display: inline-flex; align-items: center; gap: 8px; }
+.mprBar input[type='range'] { width: 170px; min-height: 0; padding: 0; accent-color: rgb(var(--color-primary)); }
+.mprMessage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: #000;
+  color: #e5e7eb;
+  text-align: center;
+}
+.mprMessage p { max-width: 46ch; margin: 0; line-height: 1.5; }
+.mprMessage progress { width: min(280px, 100%); accent-color: rgb(var(--color-primary)); }
 
 /* ==================== BOTTOM BAR - STYLE IDENTIQUE AU HEADER ==================== */
 .bottomBar {
@@ -739,6 +811,8 @@
 }
 
 /* 🔧 NOUVEAU : Style dark mode pour les boutons */
+.responseButton:disabled { opacity: .45; cursor: not-allowed; }
+
 :global(.dark) .responseButton,
 :global(.dark) .sheetLink {
   background: rgba(243, 244, 246, 0.1);

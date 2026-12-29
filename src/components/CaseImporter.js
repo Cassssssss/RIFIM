@@ -6,9 +6,11 @@ import { AlertTriangle, Eraser, FolderUp, GripVertical, Info, Scissors, Trash2, 
 import axios from '../utils/axiosConfig';
 import { control, dangerControl, primaryControl, quietControl, surface } from './shared/designSystem';
 import { buildSeries, cleanName, createSeries, filesFromDrop, filesFromInput, uniqueNames } from '../utils/caseImport';
-import { readFiles, renderItem, renderToFile, WINDOWS } from '../utils/dicomImage';
+import { readFiles, renderForUpload, renderItem, renderToFile } from '../utils/dicomImage';
+import { WINDOWS } from '../utils/windowing';
 
 const BATCH_SIZE = 10;
+const BATCH_PIXELS = 12e6; // une radio pèse vingt coupes de scanner : le serveur garde tout le lot en mémoire
 const PREVIEW_HEIGHT = 440;
 const HELP_ID = 'aide-import';
 
@@ -16,7 +18,7 @@ const HELP = {
   list: 'Clique sur une séquence pour la voir, ou sur son nom pour le modifier. Glisse la poignée de gauche pour changer l\'ordre. Décoche la case pour ne pas l\'importer.',
   undo: 'Annule ta dernière modification : masque, séparation, coupe retirée, nom, ordre… Clique plusieurs fois pour remonter plus loin.',
   add: 'Ajoute les images d\'un autre dossier à celles déjà affichées, sans rien remplacer.',
-  window: 'Change le contraste du scanner pour toute la séquence. Les images sont importées avec ce réglage.',
+  window: 'Choisit le fenêtrage affiché à l\'ouverture du cas, pour toute la séquence. Tu pourras le changer ensuite dans le viewer.',
   mask: 'Trace un rectangle noir sur l\'image, par exemple pour cacher un nom. Il s\'applique à toutes les coupes de la séquence. Pour l\'enlever, clique sur « Annuler l\'action » avant de créer le cas : ensuite, il est définitif.',
   split: 'Coupe la séquence en deux : la coupe affichée et toutes les suivantes partent dans une nouvelle séquence. Aucune image n\'est retirée. Utile quand deux séries sont mélangées. Avance d\'abord jusqu\'à la coupe où commence la deuxième.',
   start: 'La coupe affichée devient la première. Toutes celles d\'avant sont retirées de l\'import.',
@@ -416,10 +418,10 @@ const expectCase = ({ data }) => {
   return data;
 };
 
-const postFiles = (url, fields, name, files) => {
+const postFiles = (url, fields, files) => {
   const form = new FormData();
   Object.entries(fields).forEach(([key, value]) => form.append(key, value));
-  files.forEach(file => form.append(name, file));
+  Object.entries(files).forEach(([name, list]) => list.forEach(file => form.append(name, file)));
   return axios.post(url, form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(expectCase);
 };
 
@@ -451,20 +453,23 @@ const runUpload = async (job, onProgress) => {
   // Un seul envoi à la fois : le serveur réécrit la liste d'images du cas à chaque lot.
   for (const [position, series] of job.series.entries()) {
     const folder = job.names[position];
+    const largest = Math.max(1, ...series.items.map(({ pixels }) => pixels || 0));
+    const batchSize = Math.max(1, Math.min(BATCH_SIZE, Math.floor(BATCH_PIXELS / largest)));
 
-    for (let start = 0; start < series.items.length; start += BATCH_SIZE) {
-      const batch = series.items.slice(start, start + BATCH_SIZE);
+    for (let start = 0; start < series.items.length; start += batchSize) {
+      const batch = series.items.slice(start, start + batchSize);
       await once(`images-${position}-${start}`, async () => {
         const prefix = `${job.runId}-${position + 1}-`;
         const fileName = (offset) => `${prefix}${String(start + offset + 1).padStart(4, '0')}`;
         if (stored[folder]?.some(image => image.includes(`/${job.runId}-`) && batch.some((_, offset) => image.includes(`${fileName(offset)}.`)))) return;
         // Une image corrompue ne doit pas bloquer les autres : on la saute et on la signale à la fin.
         const rendered = await Promise.all(batch.map((item, offset) => (
-          renderToFile(item, series, fileName(offset)).catch(() => { job.skipped.add(item); return null; }))));
-        const files = rendered.filter(Boolean);
-        if (!files.length) return;
+          renderForUpload(item, series, fileName(offset)).catch(() => { job.skipped.add(item); return null; }))));
+        const images = rendered.filter(Boolean).map(({ image }) => image);
+        const densities = rendered.map(result => result?.density).filter(Boolean);
+        if (!images.length) return;
         await once(`folder-${position}`, () => axios.post(`${url}/folders`, { folderName: folder }).then(expectCase));
-        await postFiles(`${url}/images`, { folder }, 'images', files);
+        await postFiles(`${url}/images`, { folder }, { images, densities });
       });
       sent += batch.length;
       onProgress(sent);
@@ -474,8 +479,8 @@ const runUpload = async (job, onProgress) => {
       const readable = series.items.filter(item => !job.skipped.has(item));
       if (!readable.length) return;
       const cover = await renderToFile(middleOf(readable), series, `${job.runId}-${position + 1}-cover`);
-      await postFiles(`${url}/folder-main-image`, { folder }, 'folderMainImage', [cover]);
-      if (job.needsCover) await postFiles(`${url}/main-image`, {}, 'mainImage', [cover]);
+      await postFiles(`${url}/folder-main-image`, { folder }, { folderMainImage: [cover] });
+      if (job.needsCover) await postFiles(`${url}/main-image`, {}, { mainImage: [cover] });
       job.needsCover = false;
     });
   }
