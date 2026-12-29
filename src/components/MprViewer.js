@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Crosshair } from 'lucide-react';
+import { ArrowUpDown, Crosshair, GripVertical } from 'lucide-react';
 import { paintSlice, isCtDensity } from '../utils/density';
 import { usesDensity } from '../utils/sliceStore';
 import { adjustWindow } from '../utils/windowing';
@@ -13,6 +13,7 @@ const COLORS = ['#f87171', '#4ade80', '#60a5fa'];
 const START_VIEW = { scale: 1, x: 0, y: 0 };
 const GRAB_DISTANCE = 8; // en pixels d'écran, de chaque côté d'un repère
 const DRAG_PER_SLICE = 8; // même course par coupe que le clic gauche du viewer
+const CLICK_DISTANCE = 4; // en dessous, la souris a cliqué sans glisser
 const millimeters = (value) => `${value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} mm`;
 
 // Un plan de coupe. Mêmes gestes que le viewer, sauf un clic gauche sur un repère : il le déplace au lieu de défiler.
@@ -108,7 +109,7 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
 
   const onPointerMove = (event) => {
     if (!drag.current) {
-      setHovered(linesUnder(event));
+      setHovered(event.target.closest('button, select') ? '' : linesUnder(event));
       return;
     }
     const { mode, offsets, x, y } = drag.current;
@@ -160,9 +161,9 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
           </svg>
         )}
       </div>
-      <div className={styles.folderLabel}>
+      <div className={styles.mprLabel}>
         <span className={styles.mprDot} style={{ background: COLORS[volume.planes.indexOf(plane)] }} />
-        {plane.label} - {number}/{volume.size[plane.fixed]}
+        <span className={styles.mprLabelText}>{plane.label} - {number}/{volume.size[plane.fixed]}</span>
       </div>
       {plane.edges?.map((letter, i) => (
         <span key={letter} className={`${styles.mprEdge} ${styles[['edgeLeft', 'edgeRight', 'edgeTop', 'edgeBottom'][i]]}`}>{letter}</span>
@@ -189,6 +190,9 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
   const [views, setViews] = useState({});
   const [showLines, setShowLines] = useState(true);
   const [reversed, setReversed] = useState(false);
+  const [order, setOrder] = useState([0, 1, 2]); // plan affiché dans la grande vue, puis dans les deux petites
+  const [carried, setCarried] = useState(null); // recoupe en train d'être glissée vers une autre vue
+  const dropped = useRef(false); // le navigateur envoie aussi un clic à la fin d'un glissement : il ne compte pas
   const ratioKey = `rifim.viewer.mpr.v1:${caseId}:${folder}`;
   const [ratio, setRatio] = useState(() => readRatio(ratioKey));
   const [, refresh] = useState(0);
@@ -265,11 +269,11 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
       if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
-      scroll(volume.planes[0].fixed, event.key === 'ArrowDown' ? 1 : -1);
+      scroll(volume.planes[order[0]].fixed, event.key === 'ArrowDown' ? 1 : -1);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [volume, scroll]);
+  }, [volume, scroll, order]);
 
   if (error || problem) return <div className={styles.mprMessage} role="alert"><p>{error || problem}</p></div>;
   if (!volume || !position) {
@@ -281,6 +285,51 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
     );
   }
 
+  const swap = (a, b) => setOrder(previous => previous.map(i => (i === a ? b : i === b ? a : i)));
+
+  const planeUnder = (event) => {
+    const key = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-mpr-plane]')?.dataset.mprPlane;
+    return volume.planes.findIndex(plane => plane.key === key);
+  };
+
+  const hasMoved = (event) => Math.hypot(event.clientX - carried.startX, event.clientY - carried.startY) > CLICK_DISTANCE;
+
+  // Poignée d'une petite vue : on la glisse sur une autre vue, ou on clique pour viser la grande.
+  const renderHandle = (i) => (
+    <button
+      type="button"
+      className={styles.mprHandle}
+      aria-label={`Mettre « ${volume.planes[i].label} » dans la grande vue`}
+      title="Glisse vers la grande vue"
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dropped.current = false;
+        setCarried({ plane: i, startX: event.clientX, startY: event.clientY, over: -1 });
+      }}
+      onPointerMove={(event) => {
+        if (carried && (carried.moved || hasMoved(event))) {
+          setCarried({ ...carried, moved: true, x: event.clientX, y: event.clientY, over: planeUnder(event) });
+        }
+      }}
+      onPointerUp={(event) => {
+        if (!carried) return;
+        dropped.current = Boolean(carried.moved || hasMoved(event));
+        const target = dropped.current ? planeUnder(event) : -1;
+        if (target >= 0) swap(i, target);
+        setCarried(null);
+      }}
+      onPointerCancel={() => setCarried(null)}
+      onClick={() => {
+        if (!dropped.current) swap(i, order[0]);
+        dropped.current = false;
+      }}
+    >
+      <GripVertical size={18} aria-hidden="true" />
+    </button>
+  );
+
   const gaps = volume.known && sliceGaps(volume);
   const isIrregular = gaps && gaps.largest > gaps.typical * 1.5;
   const isCoarse = gaps && gaps.typical > volume.pixel * 4;
@@ -288,15 +337,15 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
   return (
     <div className={styles.mpr}>
       <div className={styles.mprPlanes}>
-        {volume.planes.map((plane, i) => (
+        {order.map((i, slot) => (
           <Plane
-            key={plane.key}
-            className={i === 0 ? styles.mprMain : ''}
+            key={volume.planes[i].key}
+            className={`${slot === 0 ? styles.mprMain : ''} ${carried?.over === i && carried.plane !== i ? styles.mprDrop : ''}`}
             volume={volume}
-            plane={plane}
+            plane={volume.planes[i]}
             position={position}
             window={window || volume.window}
-            view={views[plane.key] || START_VIEW}
+            view={views[volume.planes[i].key] || START_VIEW}
             showLines={showLines}
             sensitivity={sensitivity}
             onPosition={move}
@@ -304,13 +353,19 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
             onView={changeView}
             onWindow={changeWindow}
           >
-            {i === 0 && (
+            {slot === 0 ? (
               <WindowControls window={window} onReset={() => setWindow(null)}
                 onWindow={!asImage && isCtDensity(urls[0]) ? setWindow : undefined} />
-            )}
+            ) : renderHandle(i)}
           </Plane>
         ))}
       </div>
+      {carried?.moved && (
+        <div className={styles.mprCarried} style={{ left: carried.x, top: carried.y }} aria-hidden="true">
+          <span className={styles.mprDot} style={{ background: COLORS[carried.plane] }} />
+          {volume.planes[carried.plane].label}
+        </div>
+      )}
       <div className={styles.mprBar}>
         <button type="button" className={styles.settingsButton} aria-pressed={showLines} aria-keyshortcuts="R"
           title={`${showLines ? 'Cacher' : 'Afficher'} les repères (touche R)`} onClick={() => setShowLines(!showLines)}>

@@ -12,6 +12,9 @@ const sensitivity = { scroll: 1, zoom: 1, pan: 1, contrast: 1 };
 const original = { rect: HTMLCanvasElement.prototype.getBoundingClientRect, context: HTMLCanvasElement.prototype.getContext, capture: Element.prototype.setPointerCapture };
 let host, root;
 
+const label = key => host.querySelector(`[data-mpr-plane="${key}"] canvas`).getAttribute('aria-label');
+const layout = () => [...host.querySelectorAll('[data-mpr-plane]')].map(el => el.dataset.mprPlane);
+const handle = key => plane(key).querySelector('button[title="Glisse vers la grande vue"]');
 const plane = key => host.querySelector(`[data-mpr-plane="${key}"]`);
 const shown = () => ['origin', 'horizontal', 'vertical'].map(key => Number(plane(key).querySelector('canvas').getAttribute('aria-label').split(' ').pop()));
 const lines = () => host.querySelectorAll('[data-mpr-plane] svg line').length;
@@ -39,6 +42,18 @@ beforeEach(async () => {
   const store = { loadAll: async () => urls.map(slice) };
   await act(async () => root.render(<MprViewer store={store} caseId="1" folder="Photos" urls={urls} startWindow={null} sensitivity={sensitivity} nativeSize />));
 });
+// Glisse la poignée d'une recoupe jusqu'au-dessus d'une autre vue ; le navigateur termine toujours par un clic.
+const carry = (from, over) => {
+  document.elementFromPoint = () => over && plane(over).querySelector('canvas');
+  const grip = handle(from);
+  const send = (type, clientX) => act(() => Simulate[type](grip, { button: 0, pointerId: 1, clientX, clientY: 0 }));
+  send('pointerDown', 0);
+  send('pointerMove', 50);
+  send('pointerUp', 50);
+  if (grip.isConnected) act(() => Simulate.click(grip));
+  delete document.elementFromPoint;
+};
+
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
@@ -107,4 +122,37 @@ test('Shift + clic gauche déplace l\'image, même sur un repère', () => {
   drag('origin', [105, 30], [125, 60], { shiftKey: true });
   expect(shown()).toEqual([6, 9, 11]);
   expect(plane('origin').firstChild.style.transform).toBe('scale(1) translate(20px, 30px)');
+});
+
+test('l\'étiquette de chaque vue suit la coupe affichée', () => {
+  drag('horizontal', [30, 5], [30, 29]);
+  expect(plane('horizontal').textContent).toContain('Recoupe horizontale - 12/16');
+  expect(label('horizontal')).toBe('Recoupe horizontale, coupe 12');
+});
+
+test('glisser une recoupe sur la grande vue les échange, sans changer les coupes', () => {
+  expect(layout()).toEqual(['origin', 'horizontal', 'vertical']);
+  carry('vertical', 'origin');
+  expect(layout()).toEqual(['vertical', 'horizontal', 'origin']);
+  expect(shown()).toEqual([6, 9, 11]);
+  expect(handle('vertical')).toBeNull();
+  // Les gestes suivent le plan, où qu'il soit affiché, et les flèches suivent la grande vue.
+  drag('origin', [30, 30], [30, 46]);
+  expect(shown()).toEqual([8, 9, 11]);
+  press('ArrowDown');
+  expect(shown()).toEqual([8, 9, 12]);
+  carry('origin', 'vertical');
+  expect(layout()).toEqual(['origin', 'horizontal', 'vertical']);
+});
+
+test('lâcher une recoupe ailleurs, ou sur elle-même, ne change rien', () => {
+  carry('horizontal', null);
+  carry('horizontal', 'horizontal');
+  expect(layout()).toEqual(['origin', 'horizontal', 'vertical']);
+  expect(shown()).toEqual([6, 9, 11]);
+});
+
+test('un simple clic sur la poignée, ou Entrée, met la recoupe dans la grande vue', () => {
+  act(() => Simulate.click(handle('horizontal')));
+  expect(layout()).toEqual(['horizontal', 'origin', 'vertical']);
 });
