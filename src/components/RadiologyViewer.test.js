@@ -26,6 +26,7 @@ async function mount() {
 
 beforeEach(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
+  global.ResizeObserver = class { observe() {} disconnect() {} }; // absent de jsdom
   localStorage.clear();
   mobile = false;
   fullscreenElement = null;
@@ -158,7 +159,7 @@ test('mouse zoom, pan and contrast use their own sensitivity on a touchscreen co
   change('Contraste et luminosité', '0.25');
   const drag = (button, shiftKey, x, y) => {
     act(() => Simulate.mouseDown(viewer(), { button, shiftKey, clientX: 100, clientY: 100 }));
-    act(() => Simulate.mouseMove(viewer(), { clientX: 100 + x, clientY: 100 + y }));
+    act(() => Simulate.mouseMove(viewer(), { buttons: 1, clientX: 100 + x, clientY: 100 + y }));
     act(() => Simulate.mouseUp(viewer()));
   };
   drag(0, true, 20, 10);
@@ -172,7 +173,7 @@ test('mouse zoom, pan and contrast use their own sensitivity on a touchscreen co
 test('windowing and zoom are still applied after switching view modes', async () => {
   await mount();
   act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey: true, clientX: 100, clientY: 100 }));
-  act(() => Simulate.mouseMove(viewer(), { clientX: 120, clientY: 90 }));
+  act(() => Simulate.mouseMove(viewer(), { buttons: 1, clientX: 120, clientY: 90 }));
   act(() => Simulate.mouseUp(viewer()));
   expect(viewer().querySelector('img').style.filter).toBe('contrast(140%) brightness(120%)');
   key(document.body, '4');
@@ -185,7 +186,7 @@ test('a changed contrast is shown, follows the series and can be reset without l
   await mount();
   const drag = (shiftKey, x, y) => {
     act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey, clientX: 100, clientY: 100 }));
-    act(() => Simulate.mouseMove(viewer(), { clientX: 100 + x, clientY: 100 + y }));
+    act(() => Simulate.mouseMove(viewer(), { buttons: 1, clientX: 100 + x, clientY: 100 + y }));
     act(() => Simulate.mouseUp(viewer()));
   };
   expect(button('Réinitialiser')).toBeUndefined();
@@ -198,7 +199,7 @@ test('a changed contrast is shown, follows the series and can be reset without l
   const { transform } = viewer().querySelector('img').style;
   const before = position();
   act(() => Simulate.mouseDown(button('Réinitialiser'), { button: 0, clientX: 0, clientY: 0 }));
-  act(() => Simulate.mouseMove(viewer(), { clientX: 0, clientY: 200 }));
+  act(() => Simulate.mouseMove(viewer(), { buttons: 1, clientX: 0, clientY: 200 }));
   expect(position()).toBe(before);
   click(button('Réinitialiser'));
   expect(viewer().querySelector('img').style.filter).toBe('contrast(100%) brightness(100%)');
@@ -211,7 +212,7 @@ test('each viewer resets its own contrast', async () => {
   key(document.body, '2');
   ['left', 'right'].forEach(side => {
     act(() => Simulate.mouseDown(viewer(side), { button: 2, shiftKey: true, clientX: 100, clientY: 100 }));
-    act(() => Simulate.mouseMove(viewer(side), { clientX: 120, clientY: 100 }));
+    act(() => Simulate.mouseMove(viewer(side), { buttons: 1, clientX: 120, clientY: 100 }));
     act(() => Simulate.mouseUp(viewer(side)));
   });
   click(viewer('left').querySelector('button'));
@@ -231,7 +232,7 @@ test('images keep their native size until "Ajuster" is chosen, which clears zoom
   expect(container.className).toContain('nativeSize');
   const drag = shiftKey => {
     act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey, clientX: 100, clientY: 100 }));
-    act(() => Simulate.mouseMove(viewer(), { clientX: 110, clientY: 80 }));
+    act(() => Simulate.mouseMove(viewer(), { buttons: 1, clientX: 110, clientY: 80 }));
     act(() => Simulate.mouseUp(viewer()));
   };
   drag(false);
@@ -253,4 +254,16 @@ test('phones keep images fitted to the screen', async () => {
   await mount();
   expect(host.firstChild.className).not.toContain('nativeSize');
   expect(button('Ajuster')).toBeUndefined();
+});
+
+test('a drag released outside the page stops as soon as the mouse comes back without a button', async () => {
+  await mount();
+  const zoom = () => viewer().querySelector('img').style.transform;
+  act(() => Simulate.mouseDown(viewer(), { button: 2, clientX: 100, clientY: 100 }));
+  act(() => Simulate.mouseMove(viewer(), { buttons: 2, clientX: 100, clientY: 60 }));
+  const zoomed = zoom();
+  expect(zoomed).not.toContain('scale(1)');
+  act(() => Simulate.mouseMove(viewer(), { buttons: 0, clientX: 100, clientY: 300 }));
+  act(() => Simulate.mouseMove(viewer(), { buttons: 0, clientX: 100, clientY: 400 }));
+  expect(zoom()).toBe(zoomed);
 });

@@ -1,15 +1,18 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Crosshair, GripVertical } from 'lucide-react';
+import { AlertTriangle, GripVertical } from 'lucide-react';
 import { paintSlice, isCtDensity } from '../utils/density';
 import { usesDensity } from '../utils/sliceStore';
 import { adjustWindow } from '../utils/windowing';
 import { nativeCssSize } from '../utils/nativeSize';
 import { accumulateSlices } from '../utils/viewerSensitivity';
+import { isShortcut, PLANE_KEYS } from '../utils/keyboard';
+import { kindOf } from '../utils/marks';
 import { axisLength, buildVolume, MIN_SLICES, samplePlane, sliceGaps, toIndex, toOutput } from '../utils/volume';
 import WindowControls from './WindowControls';
+import MarksLayer from './MarksLayer';
 import styles from './RadiologyViewer.module.css';
 
-const COLORS = ['#f87171', '#4ade80', '#60a5fa'];
+const COLORS = { axial: '#f87171', coronal: '#4ade80', sagittal: '#60a5fa' };
 const START_VIEW = { scale: 1, x: 0, y: 0 };
 const GRAB_DISTANCE = 8; // en pixels d'écran, de chaque côté d'un repère
 const DRAG_PER_SLICE = 8; // même course par coupe que le clic gauche du viewer
@@ -17,10 +20,11 @@ const CLICK_DISTANCE = 4; // en dessous, la souris a cliqué sans glisser
 const millimeters = (value) => `${value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} mm`;
 
 // Un plan de coupe. Mêmes gestes que le viewer, sauf un clic gauche sur un repère : il le déplace au lieu de défiler.
-function Plane({ volume, plane, position, window, view, showLines, sensitivity, onPosition, onScroll, onView, onWindow, className, children }) {
+function Plane({ volume, plane, position, window, view, showLines, negative, sensitivity, source, annotations, onPosition, onScroll, onView, onWindow, onDoubleClick, className, children }) {
   const canvasRef = useRef(null);
   const panelRef = useRef(null);
   const drag = useRef(null);
+  const busy = useRef([false, false]); // les deux derniers clics gauches ont-ils servi à glisser ou à mesurer ?
   const remainder = useRef(0);
   const [hovered, setHovered] = useState(''); // axes des repères sous la souris : '', 'h', 'v' ou 'hv'
   const width = axisLength(volume, plane.h.axis);
@@ -76,7 +80,7 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
   const lineAt = (side) => toOutput(volume, plane[side], position[plane[side].axis]);
 
   const linesUnder = (event) => {
-    if (!showLines) return '';
+    if (!showLines || annotations.tool) return '';
     const pointer = pointerIn(event);
     const { h, v, reach } = pointer;
     if (h < -reach || h > width + reach || v < -reach || v > height + reach) return '';
@@ -99,6 +103,8 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
     const lines = event.button === 0 && !event.shiftKey ? linesUnder(event) : '';
     const pointer = pointerIn(event);
     drag.current = {
+      startX: event.clientX,
+      startY: event.clientY,
       mode: event.button === 2 ? (event.shiftKey ? 'window' : 'zoom') : event.shiftKey ? 'pan' : lines ? 'lines' : 'scroll',
       offsets: Object.fromEntries([...lines].map(side => [side, lineAt(side) - pointer[side]])),
       x: event.clientX,
@@ -108,15 +114,20 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
   };
 
   const onPointerMove = (event) => {
+    // Un clic relâché hors de la page n'est pas toujours signalé : sans bouton enfoncé, le geste est fini.
+    if (!event.buttons) drag.current = null;
     if (!drag.current) {
-      setHovered(event.target.closest('button, select') ? '' : linesUnder(event));
+      setHovered(event.target.closest('button, select, [data-mark]') ? '' : linesUnder(event));
       return;
     }
-    const { mode, offsets, x, y } = drag.current;
+    const { mode, offsets, x, y, startX, startY } = drag.current;
     const deltaX = event.clientX - x;
     const deltaY = event.clientY - y;
-    drag.current = { mode, offsets, x: event.clientX, y: event.clientY };
-    if (mode === 'lines') moveLines(event, offsets);
+    drag.current = { ...drag.current, x: event.clientX, y: event.clientY };
+    if (Math.hypot(event.clientX - startX, event.clientY - startY) > CLICK_DISTANCE) busy.current[1] = true;
+    if (mode === 'lines') {
+      if (busy.current[1]) moveLines(event, offsets); // une main qui tremble en cliquant ne décale pas le repère
+    }
     else if (mode === 'scroll') scrollBy(deltaY, DRAG_PER_SLICE);
     else if (mode === 'pan') onView(plane.key, previous => ({ ...previous, x: previous.x + deltaX * sensitivity.pan, y: previous.y + deltaY * sensitivity.pan }));
     else if (mode === 'zoom') onView(plane.key, previous => ({ ...previous, scale: Math.max(0.1, Math.min(5, previous.scale * Math.exp(-deltaY * 0.001 * sensitivity.zoom))) }));
@@ -124,8 +135,35 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
   };
 
   const release = () => { drag.current = null; };
-  const number = plane.fixed === 2 ? volume.numbers[index] : index + 1;
+  const isAcquired = plane.fixed === 2;
+  const number = isAcquired ? volume.numbers[index] : index + 1;
   const grabbable = showLines ? hovered : '';
+
+  // ---- Mesures ----
+  const { folder, kind, scale } = source;
+  const slice = { folder, fixed: plane.fixed, index: isAcquired ? number - 1 : index }; // même numéro que dans la visionneuse
+  const marks = annotations.marks.filter(mark => mark.folder === folder && mark.fixed === slice.fixed && mark.index === slice.index);
+  const sides = [[plane.h, width], [plane.v, height]];
+  const shiftOf = (axis) => (isAcquired && volume.shifts ? volume.shifts[axis][index] : 0);
+  const toImage = (point) => sides.map(([side, length]) => (
+    toOutput(volume, side, side.axis === 2 ? point[2] : point[side.axis] * volume.size[side.axis] - 0.5 + shiftOf(side.axis)) / length
+  ));
+  const fromImage = (at) => {
+    const point = [0, 0, 0];
+    sides.forEach(([side, length], i) => {
+      const value = toIndex(volume, side, at[i] * length);
+      point[side.axis] = side.axis === 2 ? value : (value - shiftOf(side.axis) + 0.5) / volume.size[side.axis];
+    });
+    return point;
+  };
+  // L'écart entre les coupes d'un JPG est estimé : dans ses recoupes, les mesures sont approximatives.
+  const isEstimated = !volume.known && !isAcquired;
+  const image = {
+    width, height, kind,
+    mm: volume.known ? volume.pixel : scale && scale * volume.pixel,
+    approximate: isEstimated,
+    grid: { columns: width, rows: height, values }
+  };
 
   return (
     <div
@@ -133,11 +171,17 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
       className={`${styles.viewer} ${styles.mprPlane} ${className}`}
       data-mpr-plane={plane.key}
       style={{ cursor: { h: 'ew-resize', v: 'ns-resize', hv: 'move' }[grabbable] }}
+      onPointerDownCapture={(event) => { if (event.button === 0) busy.current = [busy.current[1], Boolean(annotations.tool)]; }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={release}
       onPointerCancel={release}
       onPointerLeave={() => setHovered('')}
+      onDoubleClick={(event) => {
+        // Ni deux glissements rapides pour défiler, ni le clic qui finit une mesure ne font un double-clic.
+        if (event.shiftKey || busy.current.includes(true) || event.target.closest('button, select, input')) return;
+        onDoubleClick(plane.key);
+      }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <div
@@ -148,22 +192,27 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
           '--native-height': `${nativeCssSize(height)}px`
         }}
       >
-        <canvas ref={canvasRef} className={styles.image} role="img" aria-label={`${plane.label}, coupe ${number}`} />
+        <canvas ref={canvasRef} className={styles.image} style={negative ? { filter: 'invert(1)' } : undefined} role="img" aria-label={`${plane.label}, coupe ${number}`} />
         {showLines && (
           <svg className={`${styles.image} ${styles.mprLines}`} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-            {volume.planes.map((other, i) => {
+            {volume.planes.map((other) => {
               if (other.key === plane.key) return null;
               const side = other.fixed === plane.h.axis ? 'h' : 'v';
               const at = lineAt(side);
               const ends = side === 'h' ? { x1: at, x2: at, y1: 0, y2: height } : { x1: 0, x2: width, y1: at, y2: at };
-              return <line key={other.key} {...ends} stroke={COLORS[i]} data-grabbable={grabbable.includes(side) || undefined} />;
+              return <line key={other.key} {...ends} stroke={COLORS[other.key]} data-grabbable={grabbable.includes(side) || undefined} />;
             })}
           </svg>
         )}
       </div>
+      <MarksLayer elementRef={canvasRef} image={image} view={view} slice={slice} marks={marks} toImage={toImage} fromImage={fromImage}
+        annotations={annotations} canCalibrate={source.canCalibrate && isAcquired} />
       <div className={styles.mprLabel}>
-        <span className={styles.mprDot} style={{ background: COLORS[volume.planes.indexOf(plane)] }} />
-        <span className={styles.mprLabelText}>{plane.label} - {number}/{volume.size[plane.fixed]}</span>
+        <span className={styles.mprDot} style={{ background: COLORS[plane.key] }} />
+        {!isAcquired && source.warning && <AlertTriangle size={14} aria-label="Recoupe approximative" />}
+        <span className={styles.mprLabelText}>
+          {plane.label} - {number}/{volume.size[plane.fixed]}{!isAcquired && source.note && ` · ${source.note}`}
+        </span>
       </div>
       {plane.edges?.map((letter, i) => (
         <span key={letter} className={`${styles.mprEdge} ${styles[['edgeLeft', 'edgeRight', 'edgeTop', 'edgeBottom'][i]]}`}>{letter}</span>
@@ -173,32 +222,34 @@ function Plane({ volume, plane, position, window, view, showLines, sensitivity, 
   );
 }
 
-const readRatio = (key) => {
-  try {
-    return Number(localStorage.getItem(key)) || 2;
-  } catch {
-    return 2;
-  }
+// Le plan demandé passe dans la grande vue, à la place de celui qui s'y trouve.
+const bringFirst = (keys, key) => {
+  const place = keys.indexOf(key);
+  if (place < 1) return keys;
+  return keys.map((other, i) => (i === 0 ? key : i === place ? keys[0] : other));
 };
 
-export default function MprViewer({ store, caseId, folder, urls, startWindow, sensitivity, nativeSize }) {
+// layout = { acquisition, reversed } : le plan et le sens des images, que seul un DICOM indique lui-même.
+export default function MprViewer({
+  store, folder, urls, startWindow, startPlane, sensitivity, nativeSize, layout, showLines, onToggleLines, negative, annotations
+}) {
   const [loaded, setLoaded] = useState(0);
   const [slices, setSlices] = useState(null);
   const [error, setError] = useState('');
   const [position, setPosition] = useState(null);
   const [window, setWindow] = useState(startWindow);
   const [views, setViews] = useState({});
-  const [showLines, setShowLines] = useState(true);
-  const [reversed, setReversed] = useState(false);
-  const [order, setOrder] = useState([0, 1, 2]); // plan affiché dans la grande vue, puis dans les deux petites
+  const [wanted, setWanted] = useState(startPlane); // plan demandé avant que les coupes soient chargées
+  const [chosenOrder, setOrder] = useState(null); // plan de la grande vue, puis ceux des deux petites
+  const [solo, setSolo] = useState(null); // plan affiché seul, après un double-clic
+  const [soloViews, setSoloViews] = useState({}); // son zoom à part : au retour, les trois vues sont telles qu'on les a laissées
   const [carried, setCarried] = useState(null); // recoupe en train d'être glissée vers une autre vue
   const dropped = useRef(false); // le navigateur envoie aussi un clic à la fin d'un glissement : il ne compte pas
-  const ratioKey = `rifim.viewer.mpr.v1:${caseId}:${folder}`;
-  const [ratio, setRatio] = useState(() => readRatio(ratioKey));
   const [, refresh] = useState(0);
 
   // Toutes les coupes doivent être du même type : des densités et des niveaux de gris ne se mélangent pas.
   const asImage = !urls.every(usesDensity);
+  const { acquisition, reversed } = layout;
 
   useEffect(() => {
     if (urls.length < MIN_SLICES) {
@@ -218,11 +269,11 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
   const { volume, problem } = useMemo(() => {
     if (!slices) return {};
     try {
-      return { volume: buildVolume(slices, { ratio, reversed }) };
+      return { volume: buildVolume(slices, { acquisition, reversed }) };
     } catch (reason) {
       return { problem: reason.message };
     }
-  }, [slices, ratio, reversed]);
+  }, [slices, acquisition, reversed]);
 
   useEffect(() => {
     if (volume) setPosition(previous => previous || volume.size.map(length => Math.floor(length / 2)));
@@ -235,8 +286,44 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
     return () => globalThis.removeEventListener('resize', update);
   }, []);
 
+  // Une fois leur plan corrigé, les images d'origine reviennent dans la grande vue.
+  const shownAcquisition = useRef(acquisition);
+  useEffect(() => {
+    if (shownAcquisition.current === acquisition) return;
+    shownAcquisition.current = acquisition;
+    setWanted(null);
+    setOrder(null);
+    setViews({});
+    setSolo(previous => previous && acquisition);
+    setSoloViews({});
+  }, [acquisition]);
+
+  const order = chosenOrder || (volume ? bringFirst(volume.planes.map(plane => plane.key), wanted) : []);
+  const mainKey = solo || order[0];
+
+  // Le zoom était réglé pour l'ancienne case : dans la nouvelle, l'image repart à la bonne taille.
+  const swap = (a, b) => {
+    if (a === b) return;
+    setOrder(order.map(key => (key === a ? b : key === b ? a : key)));
+    setViews(previous => ({ ...previous, [a]: START_VIEW, [b]: START_VIEW }));
+  };
+
+  // Le plan demandé passe dans la grande vue ou, si une vue est affichée seule, prend sa place.
+  const show = (key) => {
+    if (solo) setSolo(key);
+    else swap(key, mainKey);
+  };
+
+  const toggleSolo = (key) => {
+    setSolo(solo ? null : key);
+    setSoloViews({});
+  };
+
   // Comme dans le viewer, « Ajuster » et « Taille réelle » repartent d'une image centrée et sans zoom.
-  useEffect(() => setViews({}), [nativeSize]);
+  useEffect(() => {
+    setViews({});
+    setSoloViews({});
+  }, [nativeSize]);
 
   const move = useCallback((changes) => {
     setPosition(previous => previous.map((value, axis) => (axis in changes ? Math.round(changes[axis]) : value)));
@@ -250,30 +337,33 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
   }, [volume]);
 
   const changeView = useCallback((key, update) => {
-    setViews(previous => ({ ...previous, [key]: update(previous[key] || START_VIEW) }));
-  }, []);
+    (solo ? setSoloViews : setViews)(previous => ({ ...previous, [key]: update(previous[key] || START_VIEW) }));
+  }, [solo]);
 
   const changeWindow = useCallback((deltaX, deltaY) => {
     setWindow(previous => adjustWindow(previous || volume.window, deltaX, deltaY, sensitivity.contrast));
   }, [volume, sensitivity.contrast]);
 
   useEffect(() => {
-    if (!volume) return undefined;
     const onKeyDown = (event) => {
-      // Le curseur d'écart garde ses flèches, mais « R » doit marcher même juste après l'avoir réglé.
-      if (event.key?.toLowerCase() === 'r' && !event.ctrlKey && !event.metaKey && !event.altKey
-        && !event.target.closest?.('input:not([type="range"]), textarea, select, [contenteditable="true"]')) {
-        if (!event.repeat) setShowLines(shown => !shown);
+      const letter = isShortcut(event) && event.key?.toLowerCase();
+      if (letter === 'r') {
+        onToggleLines();
         return;
       }
-      if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (PLANE_KEYS[letter]) {
+        if (volume) show(PLANE_KEYS[letter]);
+        else setWanted(PLANE_KEYS[letter]);
+        return;
+      }
+      if (!volume || event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       event.preventDefault();
-      scroll(volume.planes[order[0]].fixed, event.key === 'ArrowDown' ? 1 : -1);
+      scroll(volume.planes.find(plane => plane.key === mainKey).fixed, event.key === 'ArrowDown' ? 1 : -1);
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [volume, scroll, order]);
+  });
 
   if (error || problem) return <div className={styles.mprMessage} role="alert"><p>{error || problem}</p></div>;
   if (!volume || !position) {
@@ -285,44 +375,45 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
     );
   }
 
-  const swap = (a, b) => setOrder(previous => previous.map(i => (i === a ? b : i === b ? a : i)));
-
-  const planeUnder = (event) => {
-    const key = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-mpr-plane]')?.dataset.mprPlane;
-    return volume.planes.findIndex(plane => plane.key === key);
-  };
+  const planeOf = (key) => volume.planes.find(plane => plane.key === key);
+  const planeUnder = (event) => (
+    document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-mpr-plane]')?.dataset.mprPlane
+  );
 
   const hasMoved = (event) => Math.hypot(event.clientX - carried.startX, event.clientY - carried.startY) > CLICK_DISTANCE;
 
   // Poignée d'une petite vue : on la glisse sur une autre vue, ou on clique pour viser la grande.
-  const renderHandle = (i) => (
+  const renderHandle = (key) => (
     <button
       type="button"
       className={styles.mprHandle}
-      aria-label={`Mettre « ${volume.planes[i].label} » dans la grande vue`}
+      aria-label={`Mettre « ${planeOf(key).label} » dans la grande vue`}
       title="Glisse vers la grande vue"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.stopPropagation();
         event.currentTarget.setPointerCapture(event.pointerId);
         dropped.current = false;
-        setCarried({ plane: i, startX: event.clientX, startY: event.clientY, over: -1 });
+        setCarried({ plane: key, startX: event.clientX, startY: event.clientY });
       }}
       onPointerMove={(event) => {
-        if (carried && (carried.moved || hasMoved(event))) {
+        if (!event.buttons) {
+          setCarried(null); // relâchée hors de la page
+        } else if (carried && (carried.moved || hasMoved(event))) {
           setCarried({ ...carried, moved: true, x: event.clientX, y: event.clientY, over: planeUnder(event) });
         }
       }}
       onPointerUp={(event) => {
         if (!carried) return;
         dropped.current = Boolean(carried.moved || hasMoved(event));
-        const target = dropped.current ? planeUnder(event) : -1;
-        if (target >= 0) swap(i, target);
+        const target = dropped.current && planeUnder(event);
+        if (target) swap(key, target);
         setCarried(null);
       }}
       onPointerCancel={() => setCarried(null)}
-      onClick={() => {
-        if (!dropped.current) swap(i, order[0]);
+      onClick={(event) => {
+        // Le second clic d'un double-clic tomberait sur la vue qui vient d'arriver, et annulerait l'échange.
+        if (!dropped.current && !(event.detail > 1)) swap(key, mainKey);
         dropped.current = false;
       }}
     >
@@ -332,78 +423,54 @@ export default function MprViewer({ store, caseId, folder, urls, startWindow, se
 
   const gaps = volume.known && sliceGaps(volume);
   const isIrregular = gaps && gaps.largest > gaps.typical * 1.5;
-  const isCoarse = gaps && gaps.typical > volume.pixel * 4;
+  const spacing = !volume.known && slices[0].spacing?.every(value => value > 0) ? slices[0].spacing : null; // taille des pixels connue, mais pas la position des coupes
+  const source = {
+    folder,
+    kind: kindOf(urls[0], !asImage),
+    scale: spacing ? spacing[1] : annotations.scales[folder],
+    canCalibrate: !volume.known && !spacing,
+    warning: Boolean(isIrregular),
+    note: !volume.known ? 'proportions estimées'
+      : isIrregular ? `écarts irréguliers, jusqu'à ${millimeters(gaps.largest)} : recoupe approximative`
+        : `une coupe tous les ${millimeters(gaps.typical)}`
+  };
 
   return (
     <div className={styles.mpr}>
-      <div className={styles.mprPlanes}>
-        {order.map((i, slot) => (
+      <div className={`${styles.mprPlanes} ${solo ? styles.mprSolo : ''}`}>
+        {order.map((key) => (
           <Plane
-            key={volume.planes[i].key}
-            className={`${slot === 0 ? styles.mprMain : ''} ${carried?.over === i && carried.plane !== i ? styles.mprDrop : ''}`}
+            key={key}
+            className={`${key === mainKey ? styles.mprMain : ''} ${carried?.over === key && carried.plane !== key ? styles.mprDrop : ''}`}
             volume={volume}
-            plane={volume.planes[i]}
+            plane={planeOf(key)}
             position={position}
             window={window || volume.window}
-            view={views[volume.planes[i].key] || START_VIEW}
+            view={(solo ? soloViews : views)[key] || START_VIEW}
             showLines={showLines}
+            negative={negative}
+            source={source}
+            annotations={annotations}
             sensitivity={sensitivity}
             onPosition={move}
             onScroll={scroll}
             onView={changeView}
             onWindow={changeWindow}
+            onDoubleClick={toggleSolo}
           >
-            {slot === 0 ? (
+            {key === mainKey ? (
               <WindowControls window={window} onReset={() => setWindow(null)}
                 onWindow={!asImage && isCtDensity(urls[0]) ? setWindow : undefined} />
-            ) : renderHandle(i)}
+            ) : renderHandle(key)}
           </Plane>
         ))}
       </div>
       {carried?.moved && (
         <div className={styles.mprCarried} style={{ left: carried.x, top: carried.y }} aria-hidden="true">
           <span className={styles.mprDot} style={{ background: COLORS[carried.plane] }} />
-          {volume.planes[carried.plane].label}
+          {planeOf(carried.plane).label}
         </div>
       )}
-      <div className={styles.mprBar}>
-        <button type="button" className={styles.settingsButton} aria-pressed={showLines} aria-keyshortcuts="R"
-          title={`${showLines ? 'Cacher' : 'Afficher'} les repères (touche R)`} onClick={() => setShowLines(!showLines)}>
-          <Crosshair size={16} aria-hidden="true" /> Repères (R)
-        </button>
-        {volume.known ? (
-          <span>
-            Une coupe tous les {millimeters(gaps.typical)}
-            {isIrregular && `, avec des écarts allant jusqu'à ${millimeters(gaps.largest)} : les recoupes y sont approximatives`}
-            {!isIrregular && isCoarse && ' : les recoupes sont peu détaillées'}.
-          </span>
-        ) : (
-          <>
-            <label>
-              Écart entre les coupes
-              <input
-                type="range"
-                min="-1"
-                max="4"
-                step="0.05"
-                value={Math.log2(ratio)}
-                aria-valuetext={`${ratio.toFixed(1)} pixels`}
-                onChange={(event) => {
-                  const next = 2 ** Number(event.target.value);
-                  setRatio(next);
-                  try {
-                    localStorage.setItem(ratioKey, String(next));
-                  } catch { /* Le réglage reste valable jusqu'à la fermeture du MPR. */ }
-                }}
-              />
-            </label>
-            <button type="button" className={styles.settingsButton} onClick={() => setReversed(!reversed)}>
-              <ArrowUpDown size={16} aria-hidden="true" /> Retourner
-            </button>
-            <span>Ces images n'indiquent pas leur écart : règle-le jusqu'à obtenir les bonnes proportions.</span>
-          </>
-        )}
-      </div>
     </div>
   );
 }

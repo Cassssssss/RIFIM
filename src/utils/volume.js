@@ -52,42 +52,55 @@ const knownGeometry = (slices) => {
   };
 };
 
-const PLANES = {
-  known: [
-    { key: 'axial', label: 'Axial', fixed: 2, h: [0, 1], v: [1, 1], edges: ['D', 'G', 'A', 'P'] },
-    { key: 'coronal', label: 'Coronal', fixed: 1, h: [0, 1], v: [2, -1], edges: ['D', 'G', 'H', 'B'] },
-    { key: 'sagittal', label: 'Sagittal', fixed: 0, h: [1, 1], v: [2, -1], edges: ['A', 'P', 'H', 'B'] }
-  ],
-  // Sans position, rien ne dit si la série est axiale, coronale ou sagittale : on ne l'invente pas.
-  unknown: [
-    { key: 'origin', label: 'Images d\'origine', fixed: 2, h: [0, 1], v: [1, 1] },
-    { key: 'horizontal', label: 'Recoupe horizontale', fixed: 1, h: [0, 1], v: [2, -1] },
-    { key: 'vertical', label: 'Recoupe verticale', fixed: 0, h: [1, 1], v: [2, -1] }
-  ]
+const PLANES = [
+  { key: 'axial', label: 'Axial', fixed: 2, h: [0, 1], v: [1, 1], edges: ['D', 'G', 'A', 'P'] },
+  { key: 'coronal', label: 'Coronal', fixed: 1, h: [0, 1], v: [2, -1], edges: ['D', 'G', 'H', 'B'] },
+  { key: 'sagittal', label: 'Sagittal', fixed: 0, h: [1, 1], v: [2, -1], edges: ['A', 'P', 'H', 'B'] }
+];
+
+// Images sans position : leur plan est donné par « acquisition ». Le sens des coupes reste inconnu, d'où « reversed ».
+// Par défaut, la première image est en haut (axial), à l'avant (coronal) ou à droite (sagittal).
+const ASSUMED_AXES = {
+  axial: (sign) => [{ axis: 0, sign: 1 }, { axis: 1, sign: 1 }, { axis: 2, sign: -sign }],
+  coronal: (sign) => [{ axis: 0, sign: 1 }, { axis: 2, sign }, { axis: 1, sign: -1 }],
+  sagittal: (sign) => [{ axis: 2, sign }, { axis: 0, sign: 1 }, { axis: 1, sign: -1 }]
 };
+
+// Le plan d'une série de JPG se lit en général dans son nom : « DESS 3D SAG », « T2COR », « TSE AX IW FS »…
+export const guessAcquisition = (name) => {
+  const text = name.toLowerCase();
+  if (/(^|[^a-z])sag|sag([^a-z]|$)/.test(text)) return 'sagittal';
+  if (/(^|[^a-z])(cort\d|coron(?!air)|frontal)|cor([^a-z]|$)/.test(text)) return 'coronal';
+  return 'axial';
+};
+
+// Écart entre deux coupes, en pixels : une série couvre d'habitude une profondeur d'environ 70 % de la largeur de l'image.
+const guessRatio = (columns, count) => Math.min((0.7 * columns) / count, columns / 40);
 
 const buildPlanes = ({ axes, known }) => {
   const onVolume = ([patientAxis, direction]) => ({ axis: axes[patientAxis].axis, flip: axes[patientAxis].sign * direction < 0 });
-  return PLANES[known ? 'known' : 'unknown']
-    .map(({ fixed, h, v, ...plane }) => ({ ...plane, fixed: axes[fixed].axis, h: onVolume(h), v: onVolume(v) }))
+  return PLANES
+    // Droite et gauche ne sont écrites que si le DICOM les donne : on ne les invente pas.
+    .map(({ fixed, h, v, edges, ...plane }) => ({ ...plane, edges: known ? edges : null, fixed: axes[fixed].axis, h: onVolume(h), v: onVolume(v) }))
     .sort((a, b) => (b.fixed === 2) - (a.fixed === 2)); // le plan d'acquisition d'abord : c'est la grande vue
 };
 
-// ratio : écart entre deux coupes, en pixels. Ne sert que si les images ne donnent pas leur position.
-export const buildVolume = (slices, { ratio = 2, reversed = false } = {}) => {
+// Ces options ne servent que si les images ne donnent pas leur position. ratio : écart entre deux coupes, en pixels.
+export const buildVolume = (slices, { ratio: chosenRatio, reversed = false, acquisition = 'axial' } = {}) => {
   if (slices.length < MIN_SLICES) throw new Error(`Il faut au moins ${MIN_SLICES} coupes pour recouper une séquence.`);
   const { rows, columns } = slices[0];
   if (slices.some(slice => slice.rows !== rows || slice.columns !== columns)) {
     throw new Error('Les images de cette séquence n\'ont pas toutes la même taille : elles ne forment pas un volume.');
   }
   const known = slices.every(({ position, orientation, spacing }) => position && orientation && spacing?.every(value => value > 0));
+  const ratio = chosenRatio || guessRatio(columns, slices.length);
   const geometry = known ? knownGeometry(slices) : {
     slices,
     depths: slices.map((_, index) => index * ratio),
     steps: [1, slices[0].aspect || 1],
     shifts: null,
-    // Par défaut, la première image est en haut : c'est l'ordre habituel d'une série axiale.
-    axes: [{ axis: 0, sign: 1 }, { axis: 1, sign: 1 }, { axis: 2, sign: reversed ? 1 : -1 }],
+    axes: ASSUMED_AXES[acquisition](reversed ? -1 : 1),
+    ratio,
     known: false
   };
   const pixel = Math.min(...geometry.steps);

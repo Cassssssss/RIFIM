@@ -653,6 +653,9 @@
   grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 3fr) minmax(0, 2fr);
 }
 .mprMain { grid-row: 1 / -1; }
+/* Une vue affichée seule : les autres restent prêtes, mais cachées. */
+.mprSolo { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.mprSolo .mprPlane:not(.mprMain) { display: none; }
 .mprPlane { width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
 .mprStage { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
 .mprLines { position: absolute; inset: 0; margin: auto; }
@@ -676,7 +679,8 @@
 }
 .mprLabel { position: absolute; top: 8px; left: 8px; z-index: 10; }
 .mprLabelText { max-width: 0; overflow: hidden; opacity: 0; transition: max-width .2s, margin .2s, opacity .2s; }
-.mprLabel:hover .mprLabelText { max-width: 260px; margin-left: 7px; opacity: 1; }
+.mprLabel:hover .mprLabelText { max-width: 460px; margin-left: 7px; opacity: 1; }
+.mprLabel svg { flex: none; margin-left: 6px; color: #fbbf24; }
 /* Suit la souris pendant qu'on glisse une recoupe vers une autre vue. */
 .mprCarried { position: fixed; z-index: 1000; gap: 7px; transform: translate(12px, 12px); pointer-events: none; }
 .mprDrop::after { content: ''; position: absolute; inset: 0; z-index: 9; border: 3px solid #fff; pointer-events: none; }
@@ -718,9 +722,6 @@
 .edgeRight { right: 10px; top: 50%; transform: translateY(-50%); }
 .edgeTop { top: 8px; left: 50%; transform: translateX(-50%); }
 .edgeBottom { bottom: 8px; left: 50%; transform: translateX(-50%); }
-.mprBar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; line-height: 1.4; }
-.mprBar label { display: inline-flex; align-items: center; gap: 8px; }
-.mprBar input[type='range'] { width: 170px; min-height: 0; padding: 0; accent-color: rgb(var(--color-primary)); }
 .mprMessage {
   flex: 1;
   display: flex;
@@ -735,6 +736,132 @@
 }
 .mprMessage p { max-width: 46ch; margin: 0; line-height: 1.5; }
 .mprMessage progress { width: min(280px, 100%); accent-color: rgb(var(--color-primary)); }
+
+/* ==================== MESURES ET ANNOTATIONS ==================== */
+/* Laisse passer tous les gestes, sauf sur une marque ou quand un outil est choisi. */
+.marks { position: absolute; inset: 0; z-index: 8; overflow: hidden; pointer-events: none; }
+.marksActive { pointer-events: auto; cursor: crosshair; }
+.marksDrawing { display: block; width: 100%; height: 100%; pointer-events: none; }
+.marksDrawing * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.markHalo { stroke: rgba(0, 0, 0, 0.65); stroke-width: 4px; }
+.markLine { stroke: #fde047; stroke-width: 1.75px; }
+.markBody { stroke: transparent; stroke-width: 12px; pointer-events: stroke; cursor: move; }
+.markPoint { stroke: #fde047; stroke-width: 1.5px; }
+.markPoint [data-mark] { stroke: none; pointer-events: all; cursor: grab; }
+.markPoint [data-mark]:hover { fill: rgba(253, 224, 71, 0.25); }
+.markLabel {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.75);
+  color: #fde047;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.markLabel > span > span { display: block; }
+.markLabel > span > span + span { color: #fff; font-weight: 500; }
+.markText, .markRemove {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.markText { overflow: hidden; text-overflow: ellipsis; }
+.markRemove { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 4px; color: #fff; opacity: .65; }
+.markRemove:hover { background: rgba(255, 255, 255, 0.2); opacity: 1; }
+.markText:focus-visible, .markRemove:focus-visible { outline: 2px solid #fff; outline-offset: 1px; opacity: 1; }
+.markInput {
+  width: 130px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 6px;
+  border: 1px solid #fde047;
+  border-radius: 4px;
+  background: #18181b;
+  color: #fff;
+  font: inherit;
+  pointer-events: auto;
+}
+.markInput::placeholder { color: #a1a1aa; font-weight: 400; }
+
+.toolHint {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 6px 6px 6px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.toolHintMpr { left: 37%; max-width: calc(60% - 180px); } /* au-dessus de la grande vue, sans cacher les petites */
+.content:has(.mprSolo) .toolHintMpr { left: 53%; }
+.toolHint button { flex: none; pointer-events: auto; }
+
+.tools { position: relative; z-index: 1100; flex-shrink: 0; }
+.toolsPanel { width: min(330px, calc(100vw - 56px)); }
+.toolsPanel p { margin: 8px 0 0; }
+.toolGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.toolHeading { display: block; margin-top: 16px; font-size: 13px; }
+.toolOption {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid rgb(var(--color-border));
+  border-radius: 7px;
+  background: rgb(var(--color-surface));
+  color: rgb(var(--color-text));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.toolOption svg { flex: none; }
+.toolOption:hover { border-color: rgb(var(--color-primary)); }
+.toolOption[aria-pressed='true'], .toolChoice [aria-pressed='true'] {
+  border-color: rgb(var(--color-primary));
+  background: rgb(var(--color-primary) / 12%);
+  color: rgb(var(--color-primary));
+}
+.toolOption:focus-visible, .toolChoice button:focus-visible { outline: 2px solid rgb(var(--color-primary)); outline-offset: 2px; }
+.toolChoice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.toolChoice button {
+  min-height: 34px;
+  padding: 4px;
+  border: 1px solid rgb(var(--color-border));
+  border-radius: 7px;
+  background: rgb(var(--color-surface));
+  color: rgb(var(--color-text));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
 
 /* ==================== BOTTOM BAR - STYLE IDENTIQUE AU HEADER ==================== */
 .bottomBar {
@@ -1067,6 +1194,17 @@
   margin-right: 8px;
   color: rgb(var(--color-primary));
   font-weight: 600;
+}
+
+/* Sur ordinateur, les raccourcis sont trop nombreux pour une seule colonne. */
+@media (min-width: 769px) {
+  .shortcutPopup {
+    width: min(660px, calc(100vw - var(--app-rail-w, 0px) - 40px));
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+  }
+  .shortcutList { columns: 2; column-gap: 12px; }
+  .shortcutList li { break-inside: avoid; margin-bottom: 8px; padding: 6px 12px; }
 }
 
 /* ==================== 🆕 NOUVEAU : CLINICAL INFO BOX ==================== */
