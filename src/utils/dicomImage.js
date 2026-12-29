@@ -1,19 +1,12 @@
 // Lecture des DICOM et conversion en images, entièrement dans le navigateur.
-// Seuls les pixels affichés sont envoyés au serveur : aucun en-tête (nom, date de naissance, IPP) ne sort du poste.
+// Seuls les pixels et leur géométrie sont envoyés au serveur : aucun nom, date de naissance ni IPP ne sort du poste.
 import dicomParser from 'dicom-parser';
 import { isImageFile } from './caseImport';
+import { canCompress, densityName, drawSlice, encodeDensity, maskSlice, squarePixels } from './density';
+import { WINDOWS } from './windowing';
 
 const HEADER_BYTES = 256 * 1024;
 const PIXEL_DATA = 'x7fe00010';
-
-export const WINDOWS = {
-  default: { label: "Fenêtre de l'examen" },
-  soft: { label: 'Parties molles', center: 40, width: 400 },
-  lung: { label: 'Poumon', center: -600, width: 1500 },
-  bone: { label: 'Os', center: 400, width: 1800 },
-  brain: { label: 'Cérébral', center: 40, width: 80 },
-  vessels: { label: 'Vasculaire', center: 200, width: 700 }
-};
 
 // ==================== EN-TÊTES ====================
 
@@ -79,6 +72,7 @@ const readItem = async ({ file, path }) => {
     position: readNumbers(dataSet, 'x00200032'),
     orientation: readNumbers(dataSet, 'x00200037'),
     frames: dataSet.intString('x00280008') || 1,
+    pixels: dataSet.uint16('x00280010') * dataSet.uint16('x00280011'),
     bValue: readBValue(dataSet),
     echoTime: dataSet.floatString('x00180081'),
     temporalPosition: dataSet.intString('x00200100'),
@@ -266,10 +260,29 @@ const functionalGroup = (dataSet, frame, sequence) => {
   return (perFrame?.elements[sequence] || shared?.elements[sequence])?.items?.[0]?.dataSet;
 };
 
+const orNull = (values, length) => (values.length === length && values.every(Number.isFinite) ? values : null);
+
+// Place de la coupe dans le patient, en millimètres. Sans elle, le MPR ne connaît pas l'écart entre les coupes.
+const readGeometry = (dataSet, frame) => {
+  const read = (sequence, tag, length) => orNull(readNumbers(functionalGroup(dataSet, frame, sequence) || dataSet, tag), length);
+  const orientation = read('x00209116', 'x00200037', 6);
+  let position = read('x00209113', 'x00200032', 3);
+  if (position && orientation && dataSet.intString('x00280008') > 1 && !functionalGroup(dataSet, frame, 'x00209113')) {
+    // Fichier multi-coupes ancien : une seule position, puis un décalage par coupe.
+    const offsets = readNumbers(dataSet, 'x3004000c');
+    const step = dataSet.floatString('x00180088');
+    const shift = offsets.length ? offsets[frame] - offsets[0] : frame * step;
+    const [a, b, c, d, e, f] = orientation;
+    position = orNull([b * f - c * e, c * d - a * f, a * e - b * d].map((axis, i) => position[i] + axis * shift), 3);
+  }
+  return { position, orientation, spacing: read('x00289110', 'x00280030', 2) };
+};
+
 const readInfo = (dataSet, frame) => {
   const rescale = functionalGroup(dataSet, frame, 'x00289145') || dataSet;
   const voi = functionalGroup(dataSet, frame, 'x00289132') || dataSet;
-  const spacing = readNumbers(functionalGroup(dataSet, frame, 'x00289110') || dataSet, 'x00280030');
+  const geometry = readGeometry(dataSet, frame);
+  const [rowSpacing, columnSpacing] = geometry.spacing || [];
   return {
     syntax: dataSet.string('x00020010'),
     rows: dataSet.uint16('x00280010'),
@@ -285,24 +298,24 @@ const readInfo = (dataSet, frame) => {
     intercept: rescale.floatString('x00281052') || 0,
     center: voi.floatString('x00281050'),
     width: voi.floatString('x00281051'),
-    // Pixels non carrés (reconstructions) : on corrige pour ne pas écraser l'anatomie.
-    aspect: spacing.length === 2 && spacing[1] > 0 && spacing[0] > 0 ? spacing[0] / spacing[1] : 1
+    aspect: rowSpacing > 0 && columnSpacing > 0 ? rowSpacing / columnSpacing : 1,
+    geometry
   };
 };
 
-const toHounsfield = (samples, info) => {
+// Les bits au-delà de « bitsStored » contiennent parfois des annotations : on les retire.
+const storedSamples = (samples, info) => {
   const shift = 32 - info.bitsStored;
-  const values = new Float32Array(info.rows * info.columns);
+  const values = new (info.signed ? Int16Array : Uint16Array)(info.rows * info.columns);
   for (let i = 0; i < values.length; i += 1) {
-    const raw = info.signed ? (samples[i] << shift) >> shift : (samples[i] << shift) >>> shift;
-    values[i] = raw * info.slope + info.intercept;
+    values[i] = info.signed ? (samples[i] << shift) >> shift : (samples[i] << shift) >>> shift;
   }
   return values;
 };
 
-const automaticWindow = (values) => {
-  const step = Math.max(1, Math.floor(values.length / 20000));
-  const sample = Float32Array.from({ length: Math.floor(values.length / step) }, (_, i) => values[i * step]).sort();
+const automaticWindow = (samples, { slope, intercept }) => {
+  const step = Math.max(1, Math.floor(samples.length / 20000));
+  const sample = Float32Array.from({ length: Math.floor(samples.length / step) }, (_, i) => samples[i * step] * slope + intercept).sort();
   const low = sample[Math.floor(sample.length * 0.01)];
   const high = sample[Math.floor(sample.length * 0.995)];
   return { center: (low + high) / 2, width: Math.max(1, high - low) };
@@ -320,7 +333,7 @@ const paletteColors = (dataSet) => ['1', '2', '3'].map(channel => {
   };
 });
 
-const paint = (dataSet, samples, info, window) => {
+const paintColors = (dataSet, samples, info) => {
   const pixels = info.rows * info.columns;
   const image = new ImageData(info.columns, info.rows);
   const { data } = image;
@@ -336,34 +349,18 @@ const paint = (dataSet, samples, info, window) => {
     return image;
   }
 
-  if (info.channels === 3) {
-    const isYbr = info.photometric.startsWith('YBR_FULL') && !info.decodedColor;
-    const reduce = samples instanceof Uint16Array ? 2 ** Math.max(0, info.bitsStored - 8) : 1;
-    const planar = info.planar && !dataSet.elements[PIXEL_DATA].encapsulatedPixelData;
-    for (let i = 0; i < pixels; i += 1) {
-      let [r, g, b] = planar
-        ? [samples[i], samples[i + pixels], samples[i + 2 * pixels]]
-        : [samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]];
-      if (isYbr) {
-        const [y, cb, cr] = [r, g - 128, b - 128];
-        [r, g, b] = [y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb];
-      }
-      data.set([r / reduce, g / reduce, b / reduce, 255], i * 4);
-    }
-    return image;
-  }
-
-  const values = toHounsfield(samples, info);
-  const { center, width } = window || (info.width > 0 && Number.isFinite(info.center) ? info : automaticWindow(values));
-  const low = center - width / 2;
-  const inverted = info.photometric === 'MONOCHROME1';
+  const isYbr = info.photometric.startsWith('YBR_FULL') && !info.decodedColor;
+  const reduce = samples instanceof Uint16Array ? 2 ** Math.max(0, info.bitsStored - 8) : 1;
+  const planar = info.planar && !dataSet.elements[PIXEL_DATA].encapsulatedPixelData;
   for (let i = 0; i < pixels; i += 1) {
-    const gray = Math.max(0, Math.min(255, ((values[i] - low) * 255) / width));
-    const shade = inverted ? 255 - gray : gray;
-    data[i * 4] = shade;
-    data[i * 4 + 1] = shade;
-    data[i * 4 + 2] = shade;
-    data[i * 4 + 3] = 255;
+    let [r, g, b] = planar
+      ? [samples[i], samples[i + pixels], samples[i + 2 * pixels]]
+      : [samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]];
+    if (isYbr) {
+      const [y, cb, cr] = [r, g - 128, b - 128];
+      [r, g, b] = [y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb];
+    }
+    data.set([r / reduce, g / reduce, b / reduce, 255], i * 4);
   }
   return image;
 };
@@ -379,27 +376,34 @@ const openFile = (file) => {
   return lastFile.dataSet;
 };
 
-const renderDicom = async (item, windowName) => {
-  const dataSet = await openFile(item.file);
+const isColor = (info) => info.channels === 3 || info.photometric === 'PALETTE COLOR';
+
+// Densités de la coupe, avec la fenêtre choisie à l'import. Vide pour une image en couleur.
+const readDensity = async (dataSet, item, windowName) => {
   const info = readInfo(dataSet, item.frame);
+  const decoded = await decodeSamples(dataSet, info, item.frame);
+  if (isColor(info)) return { info, decoded, slice: null };
+  const { rows, columns, slope, intercept, aspect, geometry } = info;
+  const samples = storedSamples(decoded, info);
   const preset = WINDOWS[windowName];
-  const window = item.modality === 'CT' && preset?.width ? preset : null;
-  const image = paint(dataSet, await decodeSamples(dataSet, info, item.frame), info, window);
-
-  const canvas = newCanvas(info.columns, info.rows);
-  canvas.getContext('2d').putImageData(image, 0, 0);
-  if (Math.abs(info.aspect - 1) < 0.01) return canvas;
-
-  const scaled = info.aspect > 1
-    ? newCanvas(info.columns, Math.round(info.rows * info.aspect))
-    : newCanvas(Math.round(info.columns / info.aspect), info.rows);
-  scaled.getContext('2d').drawImage(canvas, 0, 0, scaled.width, scaled.height);
-  return scaled;
+  const chosen = [item.modality === 'CT' && preset, info].find(window => window?.width > 0 && Number.isFinite(window.center));
+  const { center, width } = chosen || automaticWindow(samples, info);
+  return { info, slice: { rows, columns, samples, slope, intercept, center, width, inverted: info.photometric === 'MONOCHROME1', aspect, ...geometry } };
 };
 
-// Rend une coupe telle qu'elle sera publiée, zones masquées comprises.
-export const renderItem = async (item, { window = 'default', boxes = [] } = {}) => {
-  const canvas = item.kind === 'dicom' ? await renderDicom(item, window) : (await bitmapPixels(item.file)).canvas;
+const renderDicom = async (item, windowName) => {
+  const dataSet = await openFile(item.file);
+  const { info, decoded, slice } = await readDensity(dataSet, item, windowName);
+  // Sur 8 bits, le JPG contient déjà tous les niveaux de gris : seule la position de la coupe mérite d'être gardée.
+  if (slice) return { canvas: drawSlice(slice), slice: info.bitsStored > 8 || slice.position ? slice : null };
+
+  const canvas = newCanvas(info.columns, info.rows);
+  canvas.getContext('2d').putImageData(paintColors(dataSet, decoded, info), 0, 0);
+  return { canvas: squarePixels(canvas, info.aspect), slice: null };
+};
+
+const render = async (item, { window = 'default', boxes = [] } = {}) => {
+  const { canvas, slice } = item.kind === 'dicom' ? await renderDicom(item, window) : await bitmapPixels(item.file);
   const context = canvas.getContext('2d');
   context.fillStyle = '#000';
   boxes.forEach(({ x, y, width, height }) => {
@@ -407,15 +411,30 @@ export const renderItem = async (item, { window = 'default', boxes = [] } = {}) 
     const top = Math.floor(y * canvas.height);
     context.fillRect(left, top, Math.ceil((x + width) * canvas.width) - left, Math.ceil((y + height) * canvas.height) - top);
   });
-  return canvas;
+  return { canvas, slice: slice && maskSlice(slice, boxes) };
 };
 
+// Rend une coupe telle qu'elle sera publiée, zones masquées comprises.
+export const renderItem = async (item, options) => (await render(item, options)).canvas;
+
 // Le passage par un canvas supprime aussi les métadonnées EXIF des JPG.
-export const renderToFile = async (item, options, name) => {
-  const canvas = await renderItem(item, options);
+const canvasToFile = async (canvas, item, name) => {
   const isPng = item.kind === 'image' && /\.png$/i.test(item.path);
   const type = isPng ? 'image/png' : 'image/jpeg';
   const blob = await new Promise(resolve => { canvas.toBlob(resolve, type, 0.93); });
   if (!blob) throw new Error('Conversion de l\'image impossible');
   return new File([blob], `${name}.${isPng ? 'png' : 'jpg'}`, { type });
+};
+
+export const renderToFile = async (item, options, name) => canvasToFile(await renderItem(item, options), item, name);
+
+// L'image à publier et, pour un DICOM, ses densités. Les deux fichiers portent le même nom.
+export const renderForUpload = async (item, options, name) => {
+  const { canvas, slice } = await render(item, options);
+  if (!slice || !canCompress()) return { image: await canvasToFile(canvas, item, name) };
+  const pairName = densityName(name, item.modality);
+  return {
+    image: await canvasToFile(canvas, item, pairName),
+    density: new File([await encodeDensity(slice)], `${pairName}.bin`, { type: 'application/octet-stream' })
+  };
 };

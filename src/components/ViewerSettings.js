@@ -77,9 +77,10 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
         <SlidersHorizontal size={16} aria-hidden="true" /> Sensibilité
       </button>
       {desktop && fullscreenSupported && (
-        <button type="button" className={styles.settingsButton} onClick={toggleFullscreen} aria-pressed={fullscreen}>
+        <button type="button" className={styles.settingsButton} onClick={toggleFullscreen} aria-pressed={fullscreen}
+          aria-label={fullscreen ? 'Quitter le plein écran' : 'Plein écran'} title={fullscreen ? 'Quitter le plein écran' : 'Plein écran'}>
           {fullscreen ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
-          {fullscreen ? 'Quitter le plein écran' : 'Plein écran'}
+          <span className={styles.sizeLabel}>{fullscreen ? 'Quitter le plein écran' : 'Plein écran'}</span>
         </button>
       )}
       {!isMobile && (

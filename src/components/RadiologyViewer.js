@@ -1,19 +1,21 @@
 import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ChevronDown, ChevronUp, X, ChevronLeft, ChevronRight, Eye, EyeOff, FileText } from 'lucide-react';
+import { Box, ChevronDown, ChevronUp, X, ChevronLeft, ChevronRight, Eye, EyeOff, FileText } from 'lucide-react';
 import axios from '../utils/axiosConfig';
 import styles from './RadiologyViewer.module.css';
 import ViewerSettings from './ViewerSettings';
+import MprViewer from './MprViewer';
+import WindowedImage from './WindowedImage';
+import WindowControls from './WindowControls';
 import { accumulateSlices, readSensitivity, SENSITIVITY_STORAGE_KEY } from '../utils/viewerSensitivity';
 import { createPreloader, toCdnUrl, toOriginUrl } from '../utils/imagePreloader';
-import { nativeCssSize, readNativeSize, SIZE_STORAGE_KEY } from '../utils/nativeSize';
+import { readNativeSize, setNativeSize, SIZE_STORAGE_KEY } from '../utils/nativeSize';
+import { createSliceStore, usesDensity } from '../utils/sliceStore';
+import { isCtDensity } from '../utils/density';
+import { adjustWindow } from '../utils/windowing';
+import { MIN_SLICES } from '../utils/volume';
 
-// Donne au style « taille réelle » les dimensions de l'image affichée.
-const setNativeSize = (image) => {
-  if (!image?.naturalWidth) return;
-  image.style.setProperty('--native-width', `${nativeCssSize(image.naturalWidth)}px`);
-  image.style.setProperty('--native-height', `${nativeCssSize(image.naturalHeight)}px`);
-};
+const transformOf = ({ scale, translateX, translateY }) => `scale(${scale}) translate(${translateX}px, ${translateY}px)`;
 
 // Composant simple sans cache complexe
 const CollapsibleImageGallery = memo(({ folder, images, onImageClick, onDeleteImage }) => {
@@ -167,6 +169,18 @@ function RadiologyViewer() {
     preloaderRef.current = preloader;
     return () => preloader.stop();
   }, [currentCase, getImageUrl, isMobile]);
+
+  // Densités des coupes DICOM. Sur téléphone, on garde les JPG : elles pèsent quatre fois plus.
+  const store = useMemo(() => createSliceStore(caseId), [caseId]);
+  useEffect(() => () => store.clear(), [store]);
+  const [failedDensities, setFailedDensities] = useState([]);
+  const reportFailure = useCallback((folder) => setFailedDensities(previous => [...new Set([...previous, folder])]), []);
+  const densityUrl = useCallback((folder, index) => {
+    const url = currentCase?.images?.[folder]?.[index];
+    return !isMobile && usesDensity(url) && !failedDensities.includes(folder) ? url : null;
+  }, [currentCase, isMobile, failedDensities]);
+
+  const [mprFolder, setMprFolder] = useState(null);
 
   // ==================== FONCTION loadImage SIMPLIFIÉE ==================== 
   
@@ -373,7 +387,29 @@ function RadiologyViewer() {
     });
   }, [sensitivity.pan]);
 
+  const setWindow = useCallback((side, folder, window) => {
+    setImageControls(prev => ({
+      ...prev,
+      [side]: { ...prev[side], contrast: 100, brightness: 100, window: window && { ...window, folder } }
+    }));
+  }, []);
+
   const handleContrast = useCallback((side, deltaX, deltaY = 0) => {
+    const { folder, index } = displayedImages.current[side] || {};
+    const url = densityUrl(folder, index);
+    if (url) {
+      // Vrai fenêtrage : on part de la fenêtre d'origine, connue dès que les densités de la coupe sont arrivées.
+      setImageControls(prev => {
+        const current = prev[side].window?.folder === folder ? prev[side].window : store.peek(url);
+        if (!current) return prev;
+        return { ...prev, [side]: {
+          ...prev[side], contrast: 100, brightness: 100,
+          window: { folder, ...adjustWindow(current, deltaX, deltaY, sensitivity.contrast) }
+        } };
+      });
+      return;
+    }
+
     const contrastSensitivity = 2 * sensitivity.contrast;
     const brightnessSensitivity = 2 * sensitivity.contrast;
 
@@ -389,7 +425,7 @@ function RadiologyViewer() {
 
       return newControls;
     });
-  }, [sensitivity.contrast]);
+  }, [sensitivity.contrast, densityUrl, store]);
 
   // ==================== GESTION TOUCH MOBILE ====================
 
@@ -650,7 +686,7 @@ function RadiologyViewer() {
   const resetContrast = useCallback((side) => {
     setImageControls(prev => ({
       ...prev,
-      [side]: { ...prev[side], contrast: 100, brightness: 100 }
+      [side]: { ...prev[side], contrast: 100, brightness: 100, window: null }
     }));
   }, []);
 
@@ -670,7 +706,7 @@ function RadiologyViewer() {
 
   // Le zoom du navigateur ou un changement d'écran modifie la taille d'un pixel.
   useEffect(() => {
-    const update = () => containerRef.current?.querySelectorAll('[data-viewer-side] img').forEach(setNativeSize);
+    const update = () => containerRef.current?.querySelectorAll('[data-viewer-side] img, [data-viewer-side] canvas').forEach(setNativeSize);
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
   }, []);
@@ -843,6 +879,9 @@ function RadiologyViewer() {
       setIsPanning(true);
     } else if (e.button === 2 && e.shiftKey) {
       setIsAdjustingContrast(true);
+      const { folder, index } = displayedImages.current[side] || {};
+      const url = densityUrl(folder, index);
+      if (url) store.load(folder, url).catch(() => reportFailure(folder));
     } else if (e.button === 2) {
       setIsZooming(true);
     } else if (e.button === 0) {
@@ -851,7 +890,7 @@ function RadiologyViewer() {
     setStartX(e.clientX);
     setStartY(e.clientY);
     e.preventDefault();
-  }, [isMobile]);
+  }, [isMobile, densityUrl, store, reportFailure]);
 
   const handleMouseMove = useCallback((e, side) => {
     if (isMobile) return;
@@ -988,6 +1027,7 @@ function RadiologyViewer() {
     const handleKeyDown = (event) => {
       if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        if (mprFolder) return; // le MPR a son propre défilement
         event.preventDefault();
         const sides = viewMode === 1 ? ['single'] : viewMode === 2 ? ['left', 'right']
           : viewMode === 3 ? ['topLeft', 'topRight', 'bottomLeft']
@@ -996,12 +1036,16 @@ function RadiologyViewer() {
         return;
       }
       if (event.key === "&" || event.key === "1") {
+        setMprFolder(null);
         setViewMode(1);
       } else if (event.key === "é" || event.key === "2") {
+        setMprFolder(null);
         setViewMode(2);
       } else if (event.key === "\"" || event.key === "3") {
+        setMprFolder(null);
         setViewMode(3);
       } else if (event.key === "'" || event.key === "4") {
+        setMprFolder(null);
         setViewMode(4);
       }
     };
@@ -1010,7 +1054,7 @@ function RadiologyViewer() {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [handleScroll, viewMode, isMobile]);
+  }, [handleScroll, viewMode, isMobile, mprFolder]);
 
   // Effect pour charger le cas
   useEffect(() => {
@@ -1144,8 +1188,10 @@ function RadiologyViewer() {
     const currentIndex = getCurrentIndex(side);
     const totalImages = currentCase?.images?.[folderName]?.length || 0;
     const isLoading = loadingStates[side];
-    const contrast = Math.round(imageControls[side].contrast);
-    const brightness = Math.round(imageControls[side].brightness);
+    const controls = imageControls[side];
+    const density = densityUrl(folderName, currentIndex);
+    // Une fenêtre réglée sur une séquence n'a pas de sens sur une autre.
+    const window = density && controls.window?.folder === folderName ? controls.window : null;
     
     let viewerRef;
     switch(side) {
@@ -1202,27 +1248,18 @@ function RadiologyViewer() {
             if (originUrl !== e.currentTarget.src) e.currentTarget.src = originUrl;
           }}
         />
-        {(contrast !== 100 || brightness !== 100) && (
-          <div className={styles.contrastBadge}>
-            <span>Contraste {contrast}&nbsp;% · Luminosité {brightness}&nbsp;%</span>
-            <button
-              type="button"
-              className={styles.contrastReset}
-              title="Remettre le contraste et la luminosité d'origine"
-              // Sans cela, le clic ferait aussi défiler les coupes.
-              onMouseDown={(e) => e.stopPropagation()}
-              onTouchStart={(e) => e.stopPropagation()}
-              onClick={() => resetContrast(side)}
-            >
-              Réinitialiser
-            </button>
-          </div>
+        {window && (
+          <WindowedImage store={store} folder={folderName} urls={currentCase.images[folderName]} index={currentIndex}
+            window={window} transform={transformOf(controls)} onError={reportFailure} />
         )}
+        <WindowControls window={window} contrast={Math.round(controls.contrast)} brightness={Math.round(controls.brightness)}
+          onWindow={isCtDensity(density) ? (next) => setWindow(side, folderName, next) : undefined}
+          onReset={() => resetContrast(side)} />
       </div>
     );
   }, [handleMouseDown, handleMouseMove, handleMouseUp, handleDrop, 
       handleTouchStart, handleTouchMove, handleTouchEnd, getFolderName, getCurrentIndex, 
-      currentCase, loadingStates, imageControls, resetContrast]);
+      currentCase, loadingStates, imageControls, resetContrast, densityUrl, store, setWindow, reportFailure]);
 
   // 🚀 NOUVEAU : Fonction de rendu optimisée pour les thumbnails
   const renderFolderThumbnails = useCallback(() => {
@@ -1247,6 +1284,7 @@ function RadiologyViewer() {
                   loadImage(folder, 0, viewMode === 1 ? 'single' : 'left');
                   setCurrentFolderLeft(folder);
                   setCurrentIndexLeft(0);
+                  setMprFolder(open => open && folder);
                 }
               }}
               onTouchStart={(e) => {
@@ -1344,6 +1382,14 @@ function RadiologyViewer() {
 
   if (!currentCase) return <div>Chargement...</div>;
 
+  const mainFolder = viewMode <= 2 ? currentFolderLeft : currentFolderTopLeft;
+  const canOpenMpr = (currentCase.images?.[mainFolder]?.length || 0) >= MIN_SLICES;
+  // Le MPR s'ouvre avec le fenêtrage déjà réglé sur cette séquence.
+  const windowIn = (folder) => {
+    const { center, width } = Object.values(imageControls).find(({ window }) => window?.folder === folder)?.window || {};
+    return width ? { center, width } : null;
+  };
+
   const getViewModeText = () => {
     if (isMobile) {
       switch(viewMode) {
@@ -1367,9 +1413,15 @@ function RadiologyViewer() {
       <div className={styles.content}>
         <div className={styles.layout}>
           {renderFolderThumbnails()}
-          <div id="main-viewer" className={styles.mainViewer}>
+          {/* Le viewer reste en place sous le MPR : on le retrouve tel qu'on l'a quitté. */}
+          <div id="main-viewer" className={styles.mainViewer} style={mprFolder ? { display: 'none' } : undefined}>
             {renderMainViewer()}
           </div>
+          {mprFolder && (
+            <MprViewer key={mprFolder} store={store} caseId={caseId} folder={mprFolder}
+              urls={currentCase.images[mprFolder]} startWindow={windowIn(mprFolder)}
+              sensitivity={sensitivity} nativeSize={nativeSize} />
+          )}
         </div>
       </div>
 
@@ -1406,7 +1458,8 @@ function RadiologyViewer() {
                     <li><strong>↑ ↓</strong> Navigation synchronisée</li>
                     <li><strong>Shift + clic gauche</strong> Déplacer</li>
                     <li><strong>Clic droit</strong> Zoom</li>
-                    <li><strong>Shift + clic droit</strong> Contraste (↔) et Luminosité (↕)</li>
+                    <li><strong>Shift + clic droit</strong> Contraste (↔) et Luminosité (↕) ; fenêtrage sur un DICOM</li>
+                    <li><strong>Clic gauche dans le MPR</strong> Placer les repères</li>
                   </>
                 )}
               </ul>
@@ -1426,12 +1479,28 @@ function RadiologyViewer() {
             {!isMobile && 'Infos cliniques'}
           </button>
 
-          <button 
-            className={styles.responseButton}
-            onClick={cycleViewMode}
-          >
-            {getViewModeText()}
-          </button>
+          {!isMobile && (
+            <button
+              type="button"
+              className={styles.responseButton}
+              aria-pressed={Boolean(mprFolder)}
+              disabled={!mprFolder && !canOpenMpr}
+              title={mprFolder ? 'Revenir aux images' : canOpenMpr
+                ? 'Recouper la séquence dans les trois plans'
+                : `Le MPR demande une séquence d'au moins ${MIN_SLICES} coupes`}
+              onClick={() => setMprFolder(mprFolder ? null : mainFolder)}
+            >
+              <Box size={16} aria-hidden="true" /> {mprFolder ? 'Quitter le MPR' : 'MPR'}
+            </button>
+          )}
+          {!mprFolder && (
+            <button
+              className={styles.responseButton}
+              onClick={cycleViewMode}
+            >
+              {getViewModeText()}
+            </button>
+          )}
           <button 
             className={styles.responseButton}
             onClick={() => setIsResponseVisible(!isResponseVisible)}

@@ -28,6 +28,12 @@ const uniqueFileName = (file) => {
 // Clé Spaces d'une image à partir de son URL (enregistrée avec ou sans "https://" selon la configuration)
 const keyFromUrl = (url) => (typeof url === 'string' && url.match(/(?:^|\/)(rifim\/.+)$/)?.[1]) || null;
 
+// Une coupe DICOM a deux fichiers voisins : « nom.density.<id>.jpg » (l'image) et « nom.density.<id>.bin » (ses densités).
+// Seule l'image est notée dans le cas : ses densités la suivent quand elle est déplacée, copiée ou supprimée.
+const densityKey = (imageKey) => (
+  /\.density(-ct)?\.[^./]+\.jpg$/.test(imageKey || '') ? imageKey.replace(/\.jpg$/, '.bin') : null
+);
+
 // Toutes les URL d'images référencées par un cas (objet simple, pas un document Mongoose)
 const referencedUrls = ({ images, mainImage, folderMainImages }) => [
   ...Object.values(images || {}).flat(),
@@ -47,7 +53,7 @@ const deleteUnreferencedFiles = async (urls) => {
     }
 
     // Spaces accepte au maximum 1000 fichiers par appel
-    const objects = [...keys].map(Key => ({ Key }));
+    const objects = [...keys].flatMap(key => [key, densityKey(key)]).filter(Boolean).map(Key => ({ Key }));
     for (let i = 0; i < objects.length; i += 1000) {
       await s3.deleteObjects({
         Bucket: process.env.DO_SPACES_BUCKET,
@@ -469,7 +475,7 @@ router.post('/:id/folders', async (req, res) => {
 });
 
 // POST /:id/images - DOIT ÊTRE AVANT /:id
-router.post('/:id/images', upload.array('images'), async (req, res) => {
+router.post('/:id/images', upload.fields([{ name: 'images' }, { name: 'densities' }]), async (req, res) => {
   console.log('Tentative d\'ajout d\'images:', req.params.id, req.body.folder);
   try {
     const caseDoc = await Case.findOne({ _id: req.params.id, user: req.userId });
@@ -479,13 +485,20 @@ router.post('/:id/images', upload.array('images'), async (req, res) => {
     }
 
     const { folder } = req.body;
-    const uploadPromises = req.files.map(file => {
+    const densities = new Map((req.files.densities || []).map(file => [path.parse(file.originalname).name, file]));
+    const sentKeys = [];
+    const uploadPromises = (req.files.images || []).map(async file => {
       const params = {
         Bucket: process.env.DO_SPACES_BUCKET,
         Key: `${caseFolder(caseDoc)}/${folder}/${uniqueFileName(file)}`,
         Body: file.buffer,
         ACL: 'public-read'
       };
+      // Les densités restent privées : elles ne sont lues que par GET /:id/pixels, qui vérifie l'accès au cas.
+      const density = densities.get(path.parse(file.originalname).name);
+      const Key = densityKey(params.Key);
+      sentKeys.push(params.Key);
+      if (density && Key) await s3.upload({ Bucket: params.Bucket, Key, Body: density.buffer, ACL: 'private' }).promise();
       return s3.upload(params).promise().then(result => {
         // Construire l'URL publique de l'image
         let endpoint = process.env.DO_SPACES_ENDPOINT;
@@ -497,7 +510,14 @@ router.post('/:id/images', upload.array('images'), async (req, res) => {
       });
     });
 
-    const imageUrls = await Promise.all(uploadPromises);
+    // Si un fichier du lot échoue, le navigateur renverra le lot entier : on retire ceux déjà arrivés.
+    const results = await Promise.allSettled(uploadPromises);
+    const failure = results.find(({ status }) => status === 'rejected');
+    if (failure) {
+      await deleteUnreferencedFiles(sentKeys);
+      throw failure.reason;
+    }
+    const imageUrls = results.map(({ value }) => value);
 
     if (!caseDoc.images) {
       caseDoc.images = {};
@@ -516,6 +536,38 @@ router.post('/:id/images', upload.array('images'), async (req, res) => {
   } catch (error) {
     console.error('Erreur lors de l\'ajout d\'images:', error);
     res.status(400).json({ message: error.message });
+  }
+});
+
+// GET /:id/pixels - Contenu d'une coupe, pour le fenêtrage et le MPR : ses densités ou, à défaut, son image.
+// Le stockage laisse le navigateur afficher les images mais pas lire leurs pixels : on passe donc par ici.
+router.get('/:id/pixels', async (req, res) => {
+  try {
+    const { folder, file, kind } = req.query;
+    const caseDoc = await Case.findById(req.params.id, 'user public images').lean();
+    if (!caseDoc) {
+      return res.status(404).json({ message: 'Cas non trouvé' });
+    }
+    if (!caseDoc.public && caseDoc.user.toString() !== req.userId) {
+      return res.status(403).json({ message: 'Accès non autorisé' });
+    }
+
+    // On ne sert que les fichiers de ce cas, jamais une adresse choisie par le navigateur.
+    const images = Object.prototype.hasOwnProperty.call(caseDoc.images || {}, folder) ? caseDoc.images[folder] : [];
+    const imageKey = keyFromUrl(images.find(url => url.endsWith(`/${file}`)));
+    const Key = kind === 'density' ? densityKey(imageKey) : imageKey;
+    if (!Key) {
+      return res.status(404).json({ message: 'Image non trouvée' });
+    }
+
+    const object = await s3.getObject({ Bucket: process.env.DO_SPACES_BUCKET, Key }).promise();
+    // Le nom d'un fichier est unique : son contenu ne change jamais.
+    res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, max-age=31536000, immutable' });
+    res.send(object.Body);
+  } catch (error) {
+    const missing = error.code === 'NoSuchKey' || error.name === 'CastError';
+    if (!missing) console.error('Erreur lors de la lecture des pixels:', error);
+    res.status(missing ? 404 : 502).json({ message: 'Lecture de l\'image impossible' });
   }
 });
 
