@@ -1459,7 +1459,8 @@ function RadiologyViewer() {
                     <li><strong>Shift + clic gauche</strong> Déplacer</li>
                     <li><strong>Clic droit</strong> Zoom</li>
                     <li><strong>Shift + clic droit</strong> Contraste (↔) et Luminosité (↕) ; fenêtrage sur un DICOM</li>
-                    <li><strong>Clic gauche dans le MPR</strong> Placer les repères</li>
+                    <li><strong>Clic gauche dans le MPR</strong> Défiler les coupes, ou déplacer le repère sous la souris</li>
+                    <li><strong>R dans le MPR</strong> Afficher ou cacher les repères</li>
                   </>
                 )}
               </ul>
