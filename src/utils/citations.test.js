@@ -20,14 +20,14 @@ test('laisse le texte tel quel sans référence ou sans lien', () => {
   expect(linkCitations('', references)).toEqual([]);
 });
 
-test('chaque version des protocoles fournis cite une étude présente dans ses références', () => {
+test('chaque version et chaque séquence des protocoles fournis cite une étude présente dans ses références', () => {
   // eslint-disable-next-line global-require
   const protocols = require('../../scripts/protocoles-irm-osteo');
-  protocols.forEach((protocol) => protocol.versions.forEach((version) => {
-    const parts = linkCitations(version.basedOn, protocol.references);
-    const cited = version.basedOn.match(/\p{Lu}[\p{L}-]+ (?:19|20)\d\d/gu) || [];
+  protocols.forEach((protocol) => [...protocol.versions, ...protocol.sequences].forEach((item) => {
+    const parts = linkCitations(item.basedOn, protocol.references);
+    const cited = item.basedOn.match(/\p{Lu}[\p{L}-]+ (?:19|20)\d\d/gu) || [];
     expect(cited.length).toBeGreaterThan(0);
-    expect([protocol.title, version.id, parts.filter((p) => p.url).length]).toEqual([protocol.title, version.id, cited.length]);
-    expect(parts.map((p) => p.text).join('')).toBe(version.basedOn);
+    expect([protocol.title, item.name, parts.filter((p) => p.url).length]).toEqual([protocol.title, item.name, cited.length]);
+    expect(parts.map((p) => p.text).join('')).toBe(item.basedOn);
   }));
 });

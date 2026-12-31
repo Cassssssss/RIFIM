@@ -39,12 +39,9 @@ function AppContent() {
   const [user, setUser] = useState(null);
   const theme = themeFor(palette, isDarkMode);
 
-  // Gestion du thème - EXACTEMENT comme votre version originale
+  // Clair par défaut : le sombre ne s'applique que s'il a été choisi dans « Couleurs ».
   useEffect(() => {
-    const savedTheme = localStorage.getItem('darkMode');
-    if (savedTheme) {
-      setIsDarkMode(JSON.parse(savedTheme));
-    }
+    setIsDarkMode(localStorage.getItem('colorMode') === 'dark');
     // Un ancien style qui n'existe plus retombe sur la palette de départ.
     setPalette(paletteOf(localStorage.getItem('siteStyle')).id);
   }, []);
@@ -79,7 +76,7 @@ function AppContent() {
 
   const changeMode = (dark) => {
     setIsDarkMode(dark);
-    localStorage.setItem('darkMode', JSON.stringify(dark));
+    localStorage.setItem('colorMode', dark ? 'dark' : 'light');
   };
 
   const changePalette = (id) => {
