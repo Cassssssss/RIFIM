@@ -1,12 +1,16 @@
-import { control, dangerControl, iconControl, primaryControl } from './shared/designSystem';
-import { pageHeading, pageLayout, pageTitle } from './shared/designSystem';
+import LoadingSpinner from './LoadingSpinner';
+import ErrorMessage from './ErrorMessage';
+import { control, dialog, fillLayout, overlay, pageHeading, pageLayout, pageTitle, primaryControl, reportPanel, reportText, stickyBar } from './shared/designSystem';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from '../utils/axiosConfig';
+import { forgetOpened, noteOpened } from '../utils/recents';
+import { forgetAnswers, forgottenQuestions, keepAnswers, readAnswers, startingAnswers } from '../utils/answers';
+import cleanHtml from '../utils/cleanHtml';
+import useUnsaved from '../utils/unsaved';
+import { say } from './shared/Dialogs';
 import QuestionnairePreview from './QuestionnairePreview';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
-import { X, FileText } from 'lucide-react';
+import { X } from 'lucide-react';
 import set from 'lodash/set';
 import styled from 'styled-components';
 
@@ -19,90 +23,21 @@ const PageHeader = styled.div`
 `;
 
 const ModernCard = styled.div`
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
   min-width: 0;
-  border-radius: 12px;
-  padding: 1rem;
-
-  @media (max-width: 768px) {
-    padding: 0.75rem;
-    border-radius: ${props => props.theme.radii.card};
-  }
 `;
 
 const ModernTitle = styled.h1`
   ${pageTitle}
+  margin-right: auto;
 `;
 
-const ContentWrapper = styled.div`
-  display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.9fr);
-  gap: 2rem;
-  align-items: start;
-
-  @media (max-width: 1200px) {
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 0.9fr);
-    gap: 1.5rem;
-  }
-
-  @media (max-width: 1024px) {
-    grid-template-columns: 1fr;
-    gap: 1.5rem;
-  }
+const ContentWrapper = styled.div`${fillLayout}`;
+const PreviewSection = styled.section`
+  ${reportPanel}
+  scroll-margin-top: calc(var(--sticky-top) + 12px);
+  .copy { @media (max-width: 1024px) { display: none; } }
 `;
-
-const PreviewSection = styled.div`
-  flex: 2;
-  min-width: 0;
-
-  @media (min-width: 1024px) {
-    position: sticky;
-    top: 80px;
-    align-self: flex-start;
-    max-height: calc(100vh - 100px);
-    overflow-y: auto;
-  }
-`;
-
-const PreviewCard = styled.div`
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  padding: 1rem;
-`;
-
-const PreviewTitle = styled.h3`
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: ${props => props.theme.text};
-  svg { width: 16px; height: 16px; }
-  margin-bottom: 1rem;
-  border-bottom: 1px solid ${props => props.theme.border};
-  padding-bottom: 0.5rem;
-`;
-
-const PreviewContent = styled.div`
-  background-color: ${props => props.theme.background};
-  border: 1px solid ${props => props.theme.borderLight};
-  border-radius: 8px;
-  padding: 1rem;
-  min-height: 300px;
-  max-height: 500px;
-  overflow-y: auto;
-  font-family: 'Calibri', sans-serif;
-  font-size: 1rem;
-  line-height: 1.6;
-  white-space: pre-wrap;
-
-  &:focus {
-    outline: 2px solid ${props => props.theme.primary};
-    outline-offset: 2px;
-  }
-`;
+const PreviewContent = styled.div`${reportText}`;
 
 const ButtonGroup = styled.div`
   display: flex;
@@ -119,62 +54,94 @@ const SaveButton = styled.button`
   ${primaryControl}
 `;
 
-const RemoveImageButton = styled.button`
-  ${dangerControl}
-  ${iconControl}
+const RemoveImageButton = styled.button.attrs({ type: 'button', 'aria-label': "Retirer l'image" })`
   position: absolute;
-  top: 4px;
-  right: 4px;
-  background: ${props => props.theme.card};
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  cursor: pointer;
+  background: ${({ theme }) => theme.film};
+  color: #fff;
 `;
 
-const SuccessMessage = styled.span`
-  color: ${props => props.theme.secondary};
+// Sur un écran étroit, le compte rendu est sous les questions : cette barre garde la
+// copie sous la main et mène d'un bout à l'autre.
+const NarrowBar = styled.div`
+  ${stickyBar}
+  display: none;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  margin-bottom: calc(-1 * var(--pad-b));
+  @media (max-width: 1024px) { display: flex; }
+`;
+
+// Les réponses gardées la dernière fois : proposées, jamais remises d'office.
+const Kept = styled.p`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin: 0 0 1.1rem;
+  color: ${({ theme }) => theme.textSecondary};
+`;
+
+const Overlay = styled.div`${overlay}`;
+
+const Dialog = styled.div`
+  ${dialog}
+  width: 32rem;
+  h2 { margin: 0 0 0.5rem; font-size: 1.375rem; }
+  ul { margin: 0.75rem 0 1.25rem; padding-left: 1.2rem; }
+`;
+
+// Avancement : le pourcentage et une fine jauge.
+const ProgressText = styled.div`
   display: flex;
   align-items: center;
-  font-weight: 500;
+  gap: 0.75rem;
+  color: ${({ theme }) => theme.textSecondary};
+  font-variant-numeric: tabular-nums;
+  &::after {
+    content: '';
+    width: 120px;
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(${({ theme }) => theme.primary}, ${({ theme }) => theme.primary}) no-repeat 0 0 / ${({ $value }) => $value}% 100% ${({ theme }) => theme.border};
+    transition: background-size 0.25s;
+  }
 `;
 
-const ProgressContainer = styled.div`
-  width: 100%;
-  margin: 0.35rem 0 0;
-  text-align: left;
-`;
-
-const ProgressBar = styled.div`
-  width: 100%;
-  height: 5px;
-  background-color: ${props => props.theme.borderLight};
-  border-radius: 4px;
-  overflow: hidden;
-  margin: 0.5rem 0;
-`;
-
-const ProgressFill = styled.div`
-  height: 100%;
-  background: ${props => props.theme.border};
-  transition: width 0.3s ease;
-  width: ${props => props.percentage}%;
-`;
-
-const ProgressText = styled.div`
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: ${props => props.theme.textSecondary};
-  margin-bottom: 0.35rem;
-`;
+const LEAVING = {
+  title: 'Quitter ce compte rendu ?',
+  text: 'Il n’a été ni copié ni enregistré depuis ta dernière réponse.',
+  confirm: 'Quitter',
+  cancel: 'Rester ici',
+};
 
 const QuestionnaireUsePage = () => {
   const { id } = useParams();
   const [questionnaire, setQuestionnaire] = useState(null);
+  const [missing, setMissing] = useState(false);
   const [selectedOptions, setSelectedOptions] = useState({});
   const [crTexts, setCRTexts] = useState({});
   const [freeTexts, setFreeTexts] = useState({});
   const [insertedImages, setInsertedImages] = useState([]);
-  const [copySuccess, setCopySuccess] = useState('');
+  // Les questions telles que le serveur les donne, et les réponses gardées la dernière fois.
+  const [base, setBase] = useState([]);
+  const [kept, setKept] = useState(null);
+  const [unanswered, setUnanswered] = useState(null);
   const [hiddenQuestions, setHiddenQuestions] = useState({});
   const [editableCR, setEditableCR] = useState('');
   const crRef = useRef(null);
+  const report = useRef(null);
+  const [reading, setReading] = useState(false); // le compte rendu est à l'écran
+  const [written, setWritten] = useState(false);
+  useUnsaved(written, LEAVING);
 
   // Calcul du pourcentage de progression
   const progressPercentage = useMemo(() => {
@@ -226,12 +193,6 @@ const QuestionnaireUsePage = () => {
     const totalMainQuestions = countMainVisibleQuestions(questionnaire.questions);
     const answeredMainQuestions = countAnsweredMainQuestions(questionnaire.questions);
     
-    // Debug pour vérifier les calculs
-    console.log('=== CALCUL PROGRESSION ===');
-    console.log('Questions principales visibles:', totalMainQuestions);
-    console.log('Questions principales répondues:', answeredMainQuestions);
-    console.log('Questions cachées:', Object.keys(hiddenQuestions || {}).length);
-    console.log('Pourcentage:', totalMainQuestions > 0 ? Math.round((answeredMainQuestions / totalMainQuestions) * 100) : 0);
     
     return totalMainQuestions > 0 ? Math.round((answeredMainQuestions / totalMainQuestions) * 100) : 0;
   }, [questionnaire, selectedOptions, freeTexts, hiddenQuestions]);
@@ -239,57 +200,33 @@ const QuestionnaireUsePage = () => {
   useEffect(() => {
     const fetchQuestionnaire = async () => {
       try {
-        const response = await axios.get(`/questionnaires/${id}`);
-        const loadedQuestionnaire = response.data;
-        setQuestionnaire(loadedQuestionnaire);
-        
-        // Séparer les options des questions visibles et masquées
-        const originalSelectedOptions = loadedQuestionnaire.selectedOptions || {};
-        const hiddenQuestionsData = loadedQuestionnaire.hiddenQuestions || {};
-        
-        // Créer un objet pour ne garder QUE les sélections des questions masquées
-        const hiddenQuestionsSelections = {};
-        
-        // Fonction récursive pour trouver toutes les questions masquées et garder leurs sélections
-        const preserveHiddenSelections = (questions) => {
-          questions.forEach(question => {
-            if (hiddenQuestionsData[question.id] && originalSelectedOptions[question.id]) {
-              // Cette question est masquée ET a des sélections -> les conserver
-              hiddenQuestionsSelections[question.id] = originalSelectedOptions[question.id];
-            }
-            
-            // Vérifier les sous-questions
-            if (question.options) {
-              question.options.forEach(option => {
-                if (option.subQuestions) {
-                  preserveHiddenSelections(option.subQuestions);
-                }
-              });
-            }
-          });
-        };
-        
-        if (loadedQuestionnaire.questions) {
-          preserveHiddenSelections(loadedQuestionnaire.questions);
-        }
-        
-        // Initialiser selectedOptions avec SEULEMENT les questions masquées précochées
-        setSelectedOptions(hiddenQuestionsSelections);
-        
-        setCRTexts(loadedQuestionnaire.crData?.crTexts || {});
-        setFreeTexts(loadedQuestionnaire.crData?.freeTexts || {});
-        setHiddenQuestions(hiddenQuestionsData);
-        
-        console.log('=== INITIALISATION ===');
-        console.log('Questions masquées précochées:', Object.keys(hiddenQuestionsSelections));
-        console.log('Sélections conservées:', hiddenQuestionsSelections);
-        
+        const { data } = await axios.get(`/questionnaires/${id}`);
+        const start = startingAnswers(data);
+        setQuestionnaire(data);
+        setBase(data.questions);
+        setKept(readAnswers(id, data.questions));
+        setSelectedOptions(start.selectedOptions);
+        setFreeTexts(start.freeTexts);
+        setCRTexts(data.crData?.crTexts || {});
+        setHiddenQuestions(data.hiddenQuestions || {});
+        noteOpened(`/use/${id}`, data.title);
       } catch (error) {
         console.error('Erreur lors du chargement du questionnaire:', error);
+        if (error.response?.status === 404) forgetOpened(`/use/${id}`);
+        setMissing(true);
       }
     };
+    setMissing(false);
+    setWritten(false);
     fetchQuestionnaire();
   }, [id]);
+
+  useEffect(() => {
+    if (!questionnaire || !window.IntersectionObserver) return undefined;
+    const observer = new IntersectionObserver(([entry]) => setReading(entry.isIntersecting), { rootMargin: '0px 0px -35% 0px' });
+    observer.observe(report.current);
+    return () => observer.disconnect();
+  }, [Boolean(questionnaire)]);
 
   useEffect(() => {
     const headerTitle = document.getElementById('header-title');
@@ -385,6 +322,7 @@ const QuestionnaireUsePage = () => {
   }, [questionnaire, selectedOptions, crTexts, freeTexts]);
 
   const handleFreeTextChange = useCallback((questionId, value) => {
+    setWritten(true);
     setFreeTexts(prev => ({ ...prev, [questionId]: value }));
   }, []);
 
@@ -417,123 +355,25 @@ const QuestionnaireUsePage = () => {
   }, [generateCR]);
 
   const copyToClipboard = async () => {
+    const forgotten = forgottenQuestions(questionnaire.questions, { selectedOptions, freeTexts, hiddenQuestions });
+    if (forgotten.length > 0) {
+      const copyAnyway = await new Promise((resolve) => { setUnanswered({ questions: forgotten, resolve }); });
+      setUnanswered(null);
+      if (!copyAnyway) return;
+    }
     try {
-      // Vérifier s'il y a des questions importantes non répondues
-      const importantQuestions = [];
-      
-      const checkImportantQuestions = (questions) => {
-        questions.forEach(question => {
-          if (question.important) {
-            const hasAnswer = 
-              (selectedOptions[question.id] && selectedOptions[question.id].length > 0) ||
-              (freeTexts[question.id] && freeTexts[question.id].trim() !== '');
-            
-            if (!hasAnswer) {
-              importantQuestions.push(question);
-            }
-          }
-          
-          if (question.options && selectedOptions[question.id]) {
-            const selectedIndices = selectedOptions[question.id] || [];
-            selectedIndices.forEach(index => {
-              const option = question.options[index];
-              if (option?.subQuestions) {
-                checkImportantQuestions(option.subQuestions);
-              }
-            });
-          }
-        });
-      };
-      
-      if (questionnaire?.questions) {
-        checkImportantQuestions(questionnaire.questions);
-      }
-      
-      if (importantQuestions.length > 0) {
-        const confirmDialog = await new Promise((resolve) => {
-          const dialogElement = document.createElement('div');
-          dialogElement.className = 'fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50';
-          
-          const handleCancel = () => {
-            document.body.removeChild(dialogElement);
-            resolve(false);
-          };
-          
-          const handleContinue = () => {
-            document.body.removeChild(dialogElement);
-            resolve(true);
-          };
-          
-          dialogElement.innerHTML = `
-            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
-              <div class="flex items-center gap-3 mb-4">
-                <svg class="w-8 h-8 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16c-.77.833.192 2.5 1.732 2.5z"/>
-                </svg>
-                <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">Questions importantes non répondues</h3>
-              </div>
-              
-              <p class="mb-4 text-gray-600 dark:text-gray-300">Les questions suivantes sont marquées comme importantes mais n'ont pas de réponse dans le compte-rendu :</p>
-              
-              <ul class="mb-6 space-y-2">
-                ${importantQuestions.map(q => `
-                  <li class="flex items-center gap-2 text-gray-700 dark:text-gray-200">
-                    <svg class="w-4 h-4 text-yellow-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/>
-                    </svg>
-                    ${q.text}
-                  </li>
-                `).join('')}
-              </ul>
-              
-              <p class="mb-6 text-gray-600 dark:text-gray-300">Êtes-vous sûr de vouloir continuer ?</p>
-              
-              <div class="flex justify-end gap-3">
-                <button
-                  id="cancel-button"
-                  class="px-4 py-2 text-gray-600 hover:text-gray-700 dark:text-gray-300 dark:hover:text-gray-200 transition-colors rounded-md"
-                >
-                  Annuler
-                </button>
-                <button
-                  id="continue-button"
-                  class="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-md transition-colors"
-                >
-                  Continuer
-                </button>
-              </div>
-            </div>
-          `;
-      
-          // Ajouter les gestionnaires d'événements après que le HTML soit inséré
-          dialogElement.querySelector('#cancel-button').addEventListener('click', handleCancel);
-          dialogElement.querySelector('#continue-button').addEventListener('click', handleContinue);
-          
-          document.body.appendChild(dialogElement);
-        });
-      
-        if (!confirmDialog) {
-          return;
-        }
-      }
-  
-      // Le reste du code existant...
-      const formattedContent = editableCR.split('\n').map(line => 
-        line.startsWith('<strong>') || line.startsWith('<u>') ?
-          line.replace(/<\/?strong>/g, '').replace(/<\/?u>/g, '') : line
-      ).join('\n');
-  
-      await navigator.clipboard.writeText(formattedContent);
-      setCopySuccess('Compte-rendu copié !');
-      setTimeout(() => setCopySuccess(''), 2000);
+      // Le texte tel qu'il s'affiche, retouches comprises, sans le code de mise en forme.
+      await navigator.clipboard.writeText(crRef.current.innerText.trim());
+      setWritten(false);
+      say('Compte rendu copié.');
     } catch (err) {
       console.error('Erreur lors de la copie:', err);
-      setCopySuccess('Erreur lors de la copie');
-      setTimeout(() => setCopySuccess(''), 2000);
+      say("Le compte rendu n'a pas pu être copié.", { error: true });
     }
   };
 
   const handleOptionChange = useCallback((questionId, optionIndex, questionType) => {
+    setWritten(true);
     setSelectedOptions(prev => {
       const newSelectedOptions = { ...prev };
       
@@ -560,42 +400,47 @@ const QuestionnaireUsePage = () => {
     });
   }, []);
 
-  const handleSave = useCallback(async () => {
-    try {
-      const response = await axios.put(`/questionnaires/${id}`, {
-        ...questionnaire,
-        selectedOptions,
-        crData: {
-          crTexts,
-          freeTexts
-        },
-        hiddenQuestions
-      });
-      
-      console.log('Questionnaire sauvegardé:', response.data);
-      alert('Questionnaire sauvegardé avec succès !');
-    } catch (error) {
-      console.error('Erreur lors de la sauvegarde:', error);
-      alert('Erreur lors de la sauvegarde');
-    }
-  }, [questionnaire, selectedOptions, crTexts, freeTexts, hiddenQuestions, id]);
+  // Les questions sont gardées avec les réponses pour leurs cases « Conclusion ».
+  const keep = () => {
+    const done = keepAnswers(id, base, { questions: questionnaire.questions, selectedOptions, freeTexts });
+    if (done) { setKept(null); setWritten(false); }
+    if (done) say('Réponses enregistrées dans ce navigateur.');
+    else say("Les réponses n'ont pas pu être enregistrées.", { error: true });
+  };
 
-  if (!questionnaire) return <div>Chargement...</div>;
+  const resume = () => {
+    setQuestionnaire((prev) => ({ ...prev, questions: kept.questions }));
+    setSelectedOptions(kept.selectedOptions);
+    setFreeTexts(kept.freeTexts);
+    setKept(null);
+  };
+
+  const erase = () => {
+    forgetAnswers(id);
+    setKept(null);
+  };
+
+  if (missing) return <ErrorMessage message="Impossible d'ouvrir ce questionnaire. Il a peut-être été supprimé, ou il est privé." />;
+  if (!questionnaire) return <LoadingSpinner />;
 
   return (
     <ModernPageContainer>
       <PageHeader>
         <ModernTitle>{questionnaire?.title || "Questionnaire"}</ModernTitle>
-        <ProgressContainer>
-          <ProgressText>Progression : {progressPercentage}%</ProgressText>
-          <ProgressBar>
-            <ProgressFill percentage={progressPercentage} />
-          </ProgressBar>
-        </ProgressContainer>
+        <ProgressText $value={progressPercentage}>Rempli à {progressPercentage} %</ProgressText>
       </PageHeader>
 
       <ContentWrapper>
         <ModernCard>
+          {kept && (
+            <Kept>
+              {kept.outdated
+                ? 'Le questionnaire a changé depuis les dernières réponses enregistrées : elles ne peuvent plus être reprises.'
+                : `Réponses enregistrées le ${new Date(kept.at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`}
+              {!kept.outdated && <SecondaryButton onClick={resume}>Reprendre</SecondaryButton>}
+              <SecondaryButton onClick={erase}>Effacer</SecondaryButton>
+            </Kept>
+          )}
           <QuestionnairePreview
               questions={questionnaire.questions}
               selectedOptions={selectedOptions}
@@ -616,14 +461,14 @@ const QuestionnaireUsePage = () => {
             />
         </ModernCard>
 
-        <PreviewSection>
-          <PreviewCard>
-            <PreviewTitle><FileText aria-hidden="true" />Aperçu du compte rendu</PreviewTitle>
+        <PreviewSection ref={report}>
+            <h2>Compte rendu</h2>
               <PreviewContent
                 ref={crRef}
                 contentEditable={true}
+                onInput={() => setWritten(true)}
                 onBlur={(e) => setEditableCR(e.target.innerHTML)}
-                dangerouslySetInnerHTML={{ __html: editableCR }}
+                dangerouslySetInnerHTML={{ __html: cleanHtml(editableCR) }}
               />
               {insertedImages.length > 0 && (
                 <div style={{ marginTop: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -636,33 +481,38 @@ const QuestionnaireUsePage = () => {
                           maxWidth: '100%',
                           maxHeight: '100%',
                           objectFit: 'contain',
-                          border: '1px solid #ddd',
-                          borderRadius: '4px'
+                          borderRadius: 10
                         }}
                       />
                       <RemoveImageButton onClick={() => handleImageRemove(index)}>
-                        <X size={12} />
+                        <X size={16} />
                       </RemoveImageButton>
                     </div>
                   ))}
                 </div>
               )}
               <ButtonGroup>
-                <SecondaryButton onClick={copyToClipboard}>
-                  Copier le CR
-                </SecondaryButton>
-                <SaveButton onClick={handleSave}>
-                  Sauvegarder
-                </SaveButton>
-                {copySuccess && (
-                  <SuccessMessage>
-                    {copySuccess}
-                  </SuccessMessage>
-                )}
+                <SaveButton className="copy" onClick={copyToClipboard}>Copier le compte rendu</SaveButton>
+                <SecondaryButton onClick={keep}>Enregistrer les réponses</SecondaryButton>
               </ButtonGroup>
-          </PreviewCard>
         </PreviewSection>
       </ContentWrapper>
+      <NarrowBar>
+        <SaveButton onClick={copyToClipboard}>Copier</SaveButton>
+        <SecondaryButton onClick={() => (reading ? window.scrollTo({ top: 0 }) : report.current.scrollIntoView())}>{reading ? 'Revenir aux questions' : 'Voir le compte rendu'}</SecondaryButton>
+      </NarrowBar>
+      {unanswered && (
+        <Overlay>
+          <Dialog role="alertdialog" aria-modal="true" aria-label="Questions sans réponse">
+            <h2>{unanswered.questions.length > 1 ? 'Des questions importantes sont sans réponse' : 'Une question importante est sans réponse'}</h2>
+            <ul>{unanswered.questions.map((q) => <li key={q.id}>{q.text}</li>)}</ul>
+            <ButtonGroup>
+              <SaveButton onClick={() => unanswered.resolve(false)} autoFocus>Revenir au questionnaire</SaveButton>
+              <SecondaryButton onClick={() => unanswered.resolve(true)}>Copier quand même</SecondaryButton>
+            </ButtonGroup>
+          </Dialog>
+        </Overlay>
+      )}
     </ModernPageContainer>
   );
 };

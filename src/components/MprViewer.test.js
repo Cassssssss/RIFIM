@@ -15,7 +15,7 @@ let host, root, annotations;
 
 const label = key => host.querySelector(`[data-mpr-plane="${key}"] canvas`).getAttribute('aria-label');
 const layout = () => [...host.querySelectorAll('[data-mpr-plane]')].map(el => el.dataset.mprPlane);
-const handle = key => plane(key).querySelector('button[title="Glisse vers la grande vue"]');
+const handle = key => plane(key).querySelector('button[title="Glisser vers la grande vue"]');
 const plane = key => host.querySelector(`[data-mpr-plane="${key}"]`);
 const shown = () => ['axial', 'coronal', 'sagittal'].map(key => Number(plane(key).querySelector('canvas').getAttribute('aria-label').split(' ').pop()));
 const lines = () => host.querySelectorAll('[data-mpr-plane] .mprLines line').length;
@@ -86,6 +86,20 @@ test('un clic gauche à côté des repères fait défiler le plan touché, et lu
   expect(shown()).toEqual([8, 12, 11]);
   drag('sagittal', [10, 5], [10, -11]);
   expect(shown()).toEqual([8, 12, 9]);
+});
+
+test('le curseur montre le geste en cours, puis redevient normal', () => {
+  const during = (options) => {
+    pointer('pointerDown', 'axial', [30, 30], { buttons: 1, ...options });
+    const gesture = document.documentElement.dataset.gesture;
+    pointer('pointerUp', 'axial', [30, 30], options);
+    expect(document.documentElement.dataset.gesture).toBeUndefined();
+    return gesture;
+  };
+  expect(during({ button: 0 })).toBe('scroll');
+  expect(during({ button: 0, shiftKey: true })).toBe('pan');
+  expect(during({ button: 2 })).toBe('zoom');
+  expect(during({ button: 2, shiftKey: true })).toBe('window');
 });
 
 test('un simple clic ne déplace rien', () => {
@@ -243,14 +257,20 @@ test('après un échange, les deux images reprennent la taille de leur nouvelle 
 
 describe('double-clic sur une vue', () => {
   const visible = () => layout().filter(key => !host.querySelector('.mprSolo') || plane(key).classList.contains('mprMain'));
-  // Le navigateur envoie deux clics complets, puis « dblclick ».
   const doubleClick = (key, at = [30, 30], options) => {
     [1, 2].forEach(() => {
       pointer('pointerDown', key, at, options);
       pointer('pointerUp', key, at, options);
     });
-    act(() => Simulate.doubleClick(plane(key).querySelector('canvas'), options));
   };
+
+  test('enchaînés sans pause, tous les double-clics comptent', () => {
+    const seen = [1, 2, 3, 4].map(() => {
+      doubleClick('axial');
+      return visible().length;
+    });
+    expect(seen).toEqual([1, 3, 1, 3]);
+  });
 
   test('elle s\'affiche seule, puis tout revient comme avant : disposition, zooms et coupes', () => {
     press('c');
@@ -284,15 +304,13 @@ describe('double-clic sur une vue', () => {
     expect(visible()).toHaveLength(3);
   });
 
-  test('défiler par petits gestes rapides, cliquer sur un bouton ou mesurer n\'agrandit rien', () => {
+  test('défiler par petits gestes rapides ou cliquer sur un bouton n\'agrandit rien', () => {
     drag('axial', [30, 30], [30, 38]);
     drag('axial', [30, 30], [30, 38]);
-    act(() => Simulate.doubleClick(plane('axial').querySelector('canvas')));
     expect(visible()).toHaveLength(3);
-    pointer('pointerDown', 'axial', [30, 30]);
-    pointer('pointerDown', 'axial', [30, 30]);
-    act(() => Simulate.doubleClick(handle('coronal')));
-    act(() => Simulate.doubleClick(plane('axial').querySelector('.marks')));
+    [1, 2].forEach(() => ['pointerDown', 'pointerUp'].forEach((type) => (
+      act(() => Simulate[type](handle('coronal'), { button: 0, pointerId: 1, clientX: 30, clientY: 30 }))
+    )));
     expect(visible()).toHaveLength(3);
   });
 
@@ -302,9 +320,9 @@ describe('double-clic sur une vue', () => {
     act(() => annotations.setTool(null));
     pointer('pointerDown', 'axial', [30, 30]);
     pointer('pointerUp', 'axial', [30, 30]);
-    act(() => Simulate.doubleClick(plane('axial').querySelector('canvas')));
     expect(visible()).toHaveLength(3);
-    doubleClick('axial');
+    pointer('pointerDown', 'axial', [30, 30]);
+    pointer('pointerUp', 'axial', [30, 30]);
     expect(visible()).toEqual(['axial']);
   });
 

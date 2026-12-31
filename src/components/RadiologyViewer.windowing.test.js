@@ -98,7 +98,7 @@ test('MPR opens the current series with its window, follows the chosen series an
 
 test('MPR fills its panels without changing the size chosen for the normal viewer', async () => {
   await mount();
-  const isNative = () => host.firstChild.className.includes('nativeSize');
+  const isNative = () => host.querySelector('.container').className.includes('nativeSize');
   expect(isNative()).toBe(true);
   click(button('MPR'));
   expect(isNative()).toBe(false);
@@ -148,7 +148,7 @@ test('M opens MPR, A C S open it on their plane, V goes back, and copy or save s
 test('the tools menu picks a tool, explains it, and Escape or a second click puts it away', async () => {
   await mount();
   const hint = () => host.querySelector('[role="status"]');
-  const tools = () => click(host.querySelector('button[aria-label="Outils"]'));
+  const tools = () => click(host.querySelector('button[aria-controls="viewer-tools"]'));
   const pick = async (name) => {
     tools();
     await act(async () => Simulate.click([...host.querySelectorAll('#viewer-tools button')].find(el => el.textContent.trim() === name)));
@@ -169,7 +169,7 @@ test('the tools menu picks a tool, explains it, and Escape or a second click put
 test('what a DICOM already says is not asked again: scale and plane are only offered for JPGs', async () => {
   await mount();
   const menu = () => host.querySelector('#viewer-tools').textContent;
-  click(host.querySelector('button[aria-label="Outils"]'));
+  click(host.querySelector('button[aria-controls="viewer-tools"]'));
   expect(menu()).not.toContain('Étalonner');
   expect(menu()).not.toContain('Repères');
   key('m');
@@ -197,7 +197,7 @@ test('what a DICOM already says is not asked again: scale and plane are only off
 test('negative inverts the image without losing its contrast', async () => {
   await mount();
   const image = viewer().querySelector('img');
-  click(host.querySelector('button[aria-label="Outils"]'));
+  click(host.querySelector('button[aria-controls="viewer-tools"]'));
   click(button('Négatif'));
   expect(image.style.filter).toBe('contrast(100%) brightness(100%) invert(1)');
   click(button('Négatif'));

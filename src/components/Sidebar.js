@@ -1,554 +1,382 @@
-// src/components/Sidebar.js
-// =============================================================================
-// NAVIGATION PRINCIPALE — colonne latérale gauche (remplace les méga-menus
-// horizontaux).
+// src/components/Sidebar.js — menu latéral, et barre du haut sur téléphone.
 //
-// Desktop  : rail fixe à gauche, repliable (large 260px / étroit 76px).
-//            La largeur réelle est publiée dans --app-rail-w, que GlobalStyle
-//            utilise pour décaler le contenu : un seul endroit à changer.
-// Mobile   : le rail devient un tiroir coulissant, ouvert par la barre du haut.
-//            --app-rail-w repasse à 0 pour que le contenu occupe tout l'écran.
-// =============================================================================
-
-import React, { useState, useEffect, useCallback } from 'react';
-import { NavLink, Link, useLocation } from 'react-router-dom';
+// La largeur réelle du menu est publiée dans --app-rail-w et la hauteur de la
+// barre mobile dans --app-topbar-h : GlobalStyle et le viewer s'y calent.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import styled from 'styled-components';
-import {
-  Moon, Sun, Menu, X, User, LogOut, FileText, FolderOpen, BookOpen,
-  Users, BarChart3, Home, PlusCircle, PanelLeftClose, PanelLeftOpen,
-} from 'lucide-react';
+import { House, LogOut, Menu, Palette, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
+import axios from '../utils/axiosConfig';
+import { useRecents } from '../utils/recents';
+import { SECTIONS, sectionFor } from '../navigation';
 import RifimLogo from './shared/Logo';
-import ThemeSwitcher from './ThemeSwitcher';
+import Appearance from './Appearance';
 
-const RAIL_WIDE = 260;
-const RAIL_NARROW = 76;
-const TOPBAR_H = 60;
-const MOBILE = 900; // au-dessous : tiroir coulissant
-
-// ---------------------------------------------------------------- structure
+const WIDE = 236;
+const NARROW = 74;
+const TOPBAR = 58;
+const MOBILE = '(max-width: 900px)';
 
 const Rail = styled.aside`
   position: fixed;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  width: ${(p) => (p.$collapsed ? RAIL_NARROW : RAIL_WIDE)}px;
+  inset: 0 auto 0 0;
+  z-index: 95;
   display: flex;
   flex-direction: column;
-  background: ${(p) => p.theme.headerBackgroundSolid};
-  border-right: 1px solid ${(p) => p.theme.border};
-  z-index: 999998;
-  transition: width 0.22s ease, transform 0.25s ease;
-  padding-left: env(safe-area-inset-left);
-
-  @media (max-width: ${MOBILE}px) {
-    width: ${RAIL_WIDE}px;
-    transform: translateX(${(p) => (p.$open ? '0' : '-100%')});
-    box-shadow: ${(p) => (p.$open ? `0 0 40px ${p.theme.shadowStrong || 'rgba(0,0,0,.35)'}` : 'none')};
-  }
+  width: ${({ $folded }) => ($folded ? NARROW : WIDE)}px;
+  padding: 16px 12px 14px;
+  overflow-y: auto;
+  color: ${({ theme }) => theme.navText};
+  @media (max-width: 900px) { display: none; }
+  @media print { display: none; }
 `;
 
-const Scrim = styled.div`
-  display: none;
-
-  @media (max-width: ${MOBILE}px) {
-    display: ${(p) => (p.$open ? 'block' : 'none')};
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    backdrop-filter: blur(2px);
-    z-index: 999997;
-  }
-`;
-
-const RailHead = styled.div`
+const Head = styled.div`
   display: flex;
+  flex-direction: ${({ $folded }) => ($folded ? 'column' : 'row')};
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  height: ${TOPBAR_H}px;
-  flex: 0 0 auto;
-  padding: 0 0.75rem;
-  border-bottom: 1px solid ${(p) => p.theme.borderLight};
-
-  /* Replié, la largeur (76px) ne suffit pas à poser le logo ET le bouton côte
-     à côte : le logo se faisait écraser à zéro. On les empile. */
-  ${(p) =>
-    p.$collapsed &&
-    `
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.25rem;
-    height: auto;
-    padding: 0.6rem 0.25rem;
-  `}
-
-  /* Plier/déplier n'a de sens que pour le rail ancré (desktop) ; dans le
-     tiroir mobile, le bouton utile est « fermer ». */
-  .rail-close {
-    display: none;
-  }
-
-  @media (max-width: ${MOBILE}px) {
-    .rail-collapse {
-      display: none;
-    }
-    .rail-close {
-      display: inline-flex;
-    }
-  }
+  gap: 8px;
+  margin: 0 0 18px ${({ $folded }) => ($folded ? 0 : 6)}px;
 `;
 
 const Brand = styled(Link)`
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  min-width: 0;
-  padding: 0.35rem;
-  border-radius: ${(p) => p.theme.radii.md};
-  color: ${(p) => p.theme.text};
-  font-family: ${(p) => p.theme.fonts.heading};
-  font-size: 1.35rem;
+  gap: 9px;
+  margin-right: auto;
+  color: ${({ theme }) => (theme.name === 'dark' ? theme.text : theme.navActive)};
+  font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.01em;
   text-decoration: none;
-
-  svg {
-    flex: 0 0 auto;
-  }
-
-  ${(p) => p.$collapsed && 'gap: 0; padding: 0.35rem 0;'}
-
-  span {
-    white-space: nowrap;
-    overflow: hidden;
-  }
-
-  &:hover {
-    color: ${(p) => p.theme.primary};
-  }
+  ${({ $folded }) => $folded && 'margin: 0 auto;'}
 `;
 
 const IconButton = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: ${(p) => p.theme.radii.md};
-  background: transparent;
-  color: ${(p) => p.theme.textSecondary};
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-
-  &:hover {
-    background: ${(p) => p.theme.hover};
-    color: ${(p) => p.theme.text};
-  }
-
-  svg {
-    width: 18px;
-    height: 18px;
-  }
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: none;
+  color: ${({ theme }) => theme.navMuted};
+  svg { width: 19px; height: 19px; }
+  &:hover { background: ${({ theme }) => theme.navHover}; color: ${({ theme }) => theme.navText}; }
+  @media (max-width: 900px) { width: 44px; height: 44px; svg { width: 23px; height: 23px; } }
 `;
 
-const RailNav = styled.nav`
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 1.25rem 0.8rem 1rem;
+const Nav = styled.nav`
+  display: grid;
+  gap: 3px;
 `;
 
-const Section = styled.div`
-  & + & {
-    margin-top: 1.15rem;
-  }
-`;
-
-const SectionLabel = styled.div`
-  padding: 0.5rem 0.65rem 0.3rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: ${(p) => p.theme.textSecondary};
-  white-space: nowrap;
-  overflow: hidden;
-
-  /* Replié : on garde un filet de séparation à la place du libellé, pour ne
-     pas laisser les groupes se toucher visuellement. */
-  ${(p) =>
-    p.$collapsed &&
-    `
-    height: 1px;
-    padding: 0;
-    margin: 0.7rem 0.75rem 0.5rem;
-    background: ${p.theme.borderLight};
-    color: transparent;
-  `}
-`;
-
-const Item = styled(NavLink)`
-  position: relative;
+const itemStyle = ({ theme, $folded }) => `
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  padding: 0.6rem 0.65rem;
-  margin: 0.12rem 0;
-  border-radius: ${(p) => p.theme.radii.md};
-  color: ${(p) => p.theme.textSecondary};
-  font-size: 0.9rem;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: background 0.16s ease, color 0.16s ease;
-
-  ${(p) => p.$collapsed && 'justify-content: center; padding: 0.6rem 0;'}
-
-  svg {
-    flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
-    color: ${(p) => p.theme.textLight};
-    transition: color 0.16s ease;
-  }
-
-  &:hover {
-    background: ${(p) => p.theme.hover};
-    color: ${(p) => p.theme.text};
-  }
-
-  &:hover svg {
-    color: ${(p) => p.theme.primary};
-  }
-
-  /* NavLink v6 pose « active » tout seul sur la route courante. */
-  &.active {
-    background: ${(p) => p.theme.primary}12;
-    color: ${(p) => p.theme.primary};
-    font-weight: 600;
-    box-shadow: inset 2px 0 0 ${(p) => p.theme.primary};
-  }
-  &.active svg, &.active:hover svg { color: ${(p) => p.theme.primary}; }
-  &.active:hover { background: ${(p) => p.theme.primary}1c; }
-
-`;
-
-const ItemLabel = styled.span`
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-const RailFoot = styled.div`
-  flex: 0 0 auto;
-  padding: 0.6rem;
-  padding-bottom: calc(0.6rem + env(safe-area-inset-bottom));
-  border-top: 1px solid ${(p) => p.theme.borderLight};
-`;
-
-const UserRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem 0.65rem;
-  margin-bottom: 0.35rem;
-  border-radius: ${(p) => p.theme.radii.md};
-  background: ${(p) => p.theme.cardSecondary};
-  color: ${(p) => p.theme.text};
-  font-size: 0.85rem;
-  font-weight: 600;
-  overflow: hidden;
-  white-space: nowrap;
-
-  ${(p) => p.$collapsed && 'justify-content: center; padding: 0.5rem 0;'}
-
-  svg {
-    flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
-    color: ${(p) => p.theme.primary};
-  }
-`;
-
-const FootButton = styled.button`
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
+  justify-content: ${$folded ? 'center' : 'flex-start'};
+  gap: 11px;
   width: 100%;
-  padding: 0.55rem 0.65rem;
-  margin: 0.12rem 0;
-  border: none;
-  border-radius: ${(p) => p.theme.radii.md};
-  background: transparent;
-  color: ${(p) => p.theme.textSecondary};
-  font-size: 0.9rem;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: ${theme.radii.md};
+  background: none;
+  color: ${theme.navText};
+  font-size: 0.96875rem;
   font-weight: 500;
   text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease;
+  text-decoration: none;
+  svg { flex: none; width: 20px; height: 20px; stroke-width: 1.8; }
+  small { margin-left: auto; font-size: 0.875rem; font-variant-numeric: tabular-nums; opacity: 0.8; }
+  &:hover { background: ${theme.navHover}; }
+  &[aria-current='page'], &[aria-current='true'], &[aria-current='page']:hover, &[aria-current='true']:hover { background: ${theme.navActive}; color: ${theme.navActiveText}; }
+`;
+const Item = styled(Link)`${itemStyle}`;
+const ItemButton = styled.button`${itemStyle} &[aria-expanded='true'] { background: ${({ theme }) => theme.navHover}; }`;
 
-  ${(p) => p.$collapsed && 'justify-content: center; padding: 0.55rem 0;'}
-
-  svg {
-    flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
-    color: ${(p) => p.theme.textLight};
-  }
-
-  &:hover {
-    background: ${(p) => p.theme.hover};
-    color: ${(p) => p.theme.text};
-  }
-
-  &:hover svg {
-    color: ${(p) => p.theme.primary};
+const Sub = styled.div`
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 7px;
+  a {
+    padding: 6px 4px 6px 43px;
+    border-radius: ${({ theme }) => theme.radii.md};
+    color: ${({ theme }) => theme.navMuted};
+    font-size: 0.90625rem;
+    text-decoration: none;
+    &:hover { background: ${({ theme }) => theme.navHover}; color: ${({ theme }) => theme.navText}; }
+    &.active { color: ${({ theme }) => (theme.name === 'dark' ? theme.text : theme.navActive)}; font-weight: 650; }
   }
 `;
 
-// Barre du haut, uniquement sous le point de rupture mobile.
+const Recents = styled.div`
+  margin-top: 20px;
+  p { margin: 0 12px 5px; color: ${({ theme }) => theme.navMuted}; font-size: 0.875rem; }
+  a {
+    display: block;
+    padding: 7px 12px;
+    overflow: hidden;
+    border-radius: ${({ theme }) => theme.radii.md};
+    color: ${({ theme }) => theme.navText};
+    font-weight: 500;
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &:hover { background: ${({ theme }) => theme.navHover}; }
+  }
+`;
+
+const Foot = styled.div`
+  display: grid;
+  gap: 3px;
+  margin-top: auto;
+  padding-top: 18px;
+`;
+
+const User = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: ${({ $folded }) => ($folded ? 'center' : 'space-between')};
+  min-height: 40px;
+  padding-left: ${({ $folded }) => ($folded ? 0 : 12)}px;
+  span { overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+`;
+
+const Popover = styled.div`
+  position: fixed;
+  left: ${({ $left }) => $left}px;
+  bottom: 18px;
+  z-index: 1300;
+  width: 344px;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  padding: 14px;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: ${({ theme }) => theme.background};
+  color: ${({ theme }) => theme.text};
+  box-shadow: ${({ theme }) => theme.shadows.menu};
+`;
+
 const TopBar = styled.header`
   display: none;
-
-  @media (max-width: ${MOBILE}px) {
+  @media (max-width: 900px) {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 1000;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: ${TOPBAR_H}px;
-    padding: 0 0.75rem;
-    padding-left: calc(0.75rem + env(safe-area-inset-left));
-    padding-right: calc(0.75rem + env(safe-area-inset-right));
-    background: ${(p) => p.theme.headerBackground};
-    backdrop-filter: ${(p) => p.theme.headerBlur};
-    -webkit-backdrop-filter: ${(p) => p.theme.headerBlur};
-    border-bottom: 1px solid ${(p) => p.theme.border};
-    color: ${(p) => p.theme.headerText};
-    z-index: 999996;
+    height: ${TOPBAR}px;
+    padding: 0 4px 0 10px;
+    background: ${({ theme }) => theme.nav};
+    color: ${({ theme }) => theme.navText};
   }
+  nav { display: flex; min-width: 0; margin: 0 auto 0 4px; }
+  nav a {
+    padding: 8px 9px;
+    border-radius: ${({ theme }) => theme.radii.md};
+    color: inherit;
+    font-size: 0.90625rem;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    &[aria-current] { background: ${({ theme }) => theme.navActive}; color: ${({ theme }) => theme.navActiveText}; }
+  }
+  @media (max-width: 350px) { nav a { padding: 8px 6px; font-size: 0.84375rem; } }
+  @media print { display: none; }
 `;
 
-const TopBarSpacer = styled.div`
-  flex: 1 1 auto;
+const Sheet = styled.div`
+  position: fixed;
+  inset: ${TOPBAR}px 0 0 0;
+  z-index: 999;
+  overflow-y: auto;
+  padding: 18px 16px calc(28px + env(safe-area-inset-bottom));
+  background: ${({ theme }) => theme.background};
+  h2 { margin: 22px 0 4px; font-size: 1.125rem; }
+  h2:first-child { margin-top: 0; }
+  > a, > button {
+    display: block;
+    width: 100%;
+    padding: 11px 12px;
+    border: 0;
+    border-radius: ${({ theme }) => theme.radii.md};
+    background: none;
+    color: ${({ theme }) => theme.text};
+    font-size: 1.0625rem;
+    text-align: left;
+    text-decoration: none;
+  }
+  > a.active { background: ${({ theme }) => theme.selected}; font-weight: 600; }
+  @media (min-width: 901px) { display: none; }
 `;
 
-// ------------------------------------------------------------------ données
+// Le nombre de contenus par rubrique. Relu après chaque création ou suppression.
+function useCounts() {
+  const [counts, setCounts] = useState({});
 
-const SECTIONS = [
-  {
-    label: 'Compte-rendu',
-    items: [
-      { to: '/questionnaires', label: 'Gérer les questionnaires', icon: FileText },
-      { to: '/questionnaires-list', label: 'Mes questionnaires', icon: FileText },
-      { to: '/public-questionnaires', label: 'Questionnaires publics', icon: Users },
-    ],
-  },
-  {
-    label: 'Cas',
-    items: [
-      { to: '/cases', label: 'Gérer les cas', icon: FolderOpen },
-      { to: '/cases-list', label: 'Mes cas', icon: FolderOpen },
-      { to: '/public-cases', label: 'Cas publics', icon: Users },
-    ],
-  },
-  {
-    label: 'Protocoles',
-    items: [
-      { to: '/protocols/create', label: 'Créer un protocole', icon: PlusCircle },
-      { to: '/protocols/personal', label: 'Mes protocoles', icon: BookOpen },
-      { to: '/protocols/public', label: 'Protocoles publics', icon: Users },
-    ],
-  },
-];
-
-// ---------------------------------------------------------------- composant
-
-function Sidebar({ isDarkMode, toggleDarkMode, userName, user, onLogout, currentStyle, onChangeStyle }) {
-  const name = userName || user?.username || '';
-  const location = useLocation();
-
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem('railCollapsed') === '1'
-  );
-  const [open, setOpen] = useState(false);
-  const [narrow, setNarrow] = useState(
-    () => typeof window !== 'undefined'
-      && window.matchMedia(`(max-width: ${MOBILE}px)`).matches
-  );
-
-  // Suivi du point de rupture : le rendu (bouton replier, libellés) en dépend,
-  // donc il doit vivre dans l'état et pas être relu à la volée au render.
-  useEffect(() => {
-    const mq = window.matchMedia(`(max-width: ${MOBILE}px)`);
-    const onChange = (e) => setNarrow(e.matches);
-    mq.addEventListener('change', onChange);
-    setNarrow(mq.matches);
-    return () => mq.removeEventListener('change', onChange);
+  const refresh = useCallback(async (section) => {
+    try {
+      // Une page d'un seul élément : le nombre de pages est le nombre d'éléments.
+      const { data } = await axios.get(section.counts, { params: { page: 1, limit: 1 } });
+      if (Number.isFinite(data?.totalPages)) setCounts((c) => ({ ...c, [section.id]: data.totalPages }));
+    } catch (error) { /* le menu reste utilisable sans les nombres */ }
   }, []);
 
-  // Largeur publiée pour le reste de l'app (cf. GlobalStyle). Sur mobile le
-  // rail flotte au-dessus du contenu : la réserve d'espace doit valoir 0.
+  useEffect(() => {
+    const counted = SECTIONS.filter((s) => s.counts);
+    counted.forEach(refresh);
+    const id = axios.interceptors.response.use((response) => {
+      const { method, url = '' } = response.config || {};
+      if (method === 'post' || method === 'delete') {
+        const touched = counted.find((s) => url.startsWith(s.counts.replace('/my', '')));
+        if (touched) refresh(touched);
+      }
+      return response;
+    });
+    return () => axios.interceptors.response.eject(id);
+  }, [refresh]);
+
+  return counts;
+}
+
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(MOBILE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(MOBILE);
+    const update = () => setNarrow(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return narrow;
+}
+
+export default function Sidebar({ isDarkMode, onChangeMode, palette, onChangePalette, userName, onLogout }) {
+  const { pathname } = useLocation();
+  const narrow = useNarrow();
+  const counts = useCounts();
+  const recents = useRecents();
+  const [folded, setFolded] = useState(() => localStorage.getItem('railCollapsed') === '1');
+  const [coloursOpen, setColoursOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const popover = useRef(null);
+  const trigger = useRef(null);
+  const current = sectionFor(pathname);
+  const width = folded ? NARROW : WIDE;
+
   useEffect(() => {
     const root = document.documentElement;
-    root.style.setProperty(
-      '--app-rail-w',
-      narrow ? '0px' : `${collapsed ? RAIL_NARROW : RAIL_WIDE}px`
-    );
-    root.style.setProperty('--app-topbar-h', narrow ? `${TOPBAR_H}px` : '0px');
-  }, [collapsed, narrow]);
+    root.style.setProperty('--app-rail-w', narrow ? '0px' : `${width}px`);
+    root.style.setProperty('--app-topbar-h', narrow ? `${TOPBAR}px` : '0px');
+  }, [narrow, width]);
 
-  // Un changement de route ferme le tiroir mobile.
-  useEffect(() => {
-    setOpen(false);
-  }, [location]);
+  useEffect(() => { setSheetOpen(false); setColoursOpen(false); }, [pathname]);
 
-  // Échap ferme le tiroir ; on verrouille le défilement pendant qu'il est ouvert.
   useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') setOpen(false);
+    if (!sheetOpen && !coloursOpen) return undefined;
+    const close = (e) => {
+      if (e.type === 'keydown' && e.key !== 'Escape') return;
+      if (e.type === 'mousedown' && (sheetOpen || popover.current?.contains(e.target) || trigger.current?.contains(e.target))) return;
+      setSheetOpen(false);
+      setColoursOpen(false);
     };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', close);
+    document.addEventListener('mousedown', close);
+    if (sheetOpen) document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', close);
+      document.removeEventListener('mousedown', close);
       document.body.style.overflow = '';
     };
-  }, [open]);
+  }, [sheetOpen, coloursOpen]);
 
-  const toggleCollapsed = useCallback(() => {
-    setCollapsed((c) => {
-      localStorage.setItem('railCollapsed', c ? '0' : '1');
-      return !c;
-    });
-  }, []);
+  const fold = () => {
+    localStorage.setItem('railCollapsed', folded ? '0' : '1');
+    setFolded(!folded);
+  };
 
-  // Replié ne concerne que le desktop : dans le tiroir mobile, tout est déplié.
-  const folded = collapsed && !narrow;
-
-  const renderItem = ({ to, label, icon: Icon }) => (
-    <Item
-      key={to}
-      to={to}
-      end={to === '/'}
-      $collapsed={folded}
-      title={folded ? label : undefined}
-      aria-label={label}
-    >
-      <Icon />
-      {!folded && <ItemLabel>{label}</ItemLabel>}
-    </Item>
-  );
+  const appearance = <Appearance isDarkMode={isDarkMode} onChangeMode={onChangeMode} palette={palette} onChangePalette={onChangePalette} />;
 
   return (
     <>
       <TopBar>
-        <IconButton onClick={() => setOpen(true)} aria-label="Ouvrir la navigation">
-          <Menu />
-        </IconButton>
-        <Brand to="/" $collapsed={false}>
-          <RifimLogo />
-          <span>RIFIM</span>
-        </Brand>
-        <TopBarSpacer />
-        <IconButton
-          onClick={toggleDarkMode}
-          aria-label={isDarkMode ? 'Passer en mode clair' : 'Passer en mode sombre'}
-        >
-          {isDarkMode ? <Sun /> : <Moon />}
+        <Link to="/" aria-label="RIFIM, accueil"><RifimLogo size={38} /></Link>
+        <nav aria-label="Rubriques">
+          {SECTIONS.filter((s) => s.counts).map((s) => (
+            <Link key={s.id} to={s.pages[0].to} aria-current={current === s ? 'true' : undefined}>{s.label}</Link>
+          ))}
+        </nav>
+        <IconButton type="button" aria-label={sheetOpen ? 'Fermer le menu' : 'Tout le menu'} aria-expanded={sheetOpen} onClick={() => setSheetOpen((o) => !o)}>
+          {sheetOpen ? <X /> : <Menu />}
         </IconButton>
       </TopBar>
 
-      <Scrim $open={open} onClick={() => setOpen(false)} />
+      {narrow && sheetOpen && (
+        <Sheet>
+          {SECTIONS.map((section) => (
+            <React.Fragment key={section.id}>
+              {section.pages.length > 1 && <h2>{section.label}</h2>}
+              {section.pages.map((page) => <NavLink key={page.to} to={page.to} end>{page.label}</NavLink>)}
+            </React.Fragment>
+          ))}
+          <h2>Couleurs</h2>
+          <div>{appearance}</div>
+          <h2>{userName || 'Mon compte'}</h2>
+          <button type="button" onClick={onLogout}>Se déconnecter</button>
+        </Sheet>
+      )}
 
-      <Rail $collapsed={folded} $open={open} inert={narrow && !open ? "" : undefined} aria-label="Navigation principale">
-        <RailHead $collapsed={folded}>
-          <Brand to="/" $collapsed={folded} title={folded ? 'RIFIM — accueil' : undefined}>
-            <RifimLogo />
-            {!folded && <span>RIFIM</span>}
-          </Brand>
-
-          {/* Plier/déplier sur desktop, fermer le tiroir sur mobile. */}
-          <IconButton
-            className="rail-collapse"
-            onClick={toggleCollapsed}
-            aria-label={folded ? 'Déplier la navigation' : 'Replier la navigation'}
-            title={folded ? 'Déplier' : 'Replier'}
-          >
+      <Rail $folded={folded}>
+        <Head $folded={folded}>
+          <Brand to="/" $folded={folded} aria-label="RIFIM, accueil"><RifimLogo size={42} />{!folded && 'RIFIM'}</Brand>
+          <IconButton type="button" onClick={fold} aria-label={folded ? 'Déplier le menu' : 'Replier le menu'} title={folded ? 'Déplier le menu' : 'Replier le menu'}>
             {folded ? <PanelLeftOpen /> : <PanelLeftClose />}
           </IconButton>
-          <IconButton
-            className="rail-close"
-            onClick={() => setOpen(false)}
-            aria-label="Fermer la navigation"
-          >
-            <X />
-          </IconButton>
-        </RailHead>
+        </Head>
 
-        <RailNav>
-          <Section>
-            {renderItem({ to: '/', label: 'Accueil', icon: Home })}
-          </Section>
+        <Nav aria-label="Menu principal">
+          <Item to="/" $folded={folded} aria-current={pathname === '/' ? 'page' : undefined} title={folded ? 'Accueil' : undefined}>
+            <House />{!folded && 'Accueil'}
+          </Item>
+          {SECTIONS.map((section) => {
+            const Icon = section.icon;
+            const active = current === section;
+            return (
+              <React.Fragment key={section.id}>
+                <Item to={section.pages[0].to} $folded={folded} aria-current={active ? 'true' : undefined} aria-label={folded ? section.label : undefined} title={folded ? section.label : undefined}>
+                  <Icon />{!folded && section.label}
+                  {!folded && counts[section.id] > 0 && <small>{counts[section.id]}</small>}
+                </Item>
+                {active && !folded && section.pages.length > 1 && (
+                  <Sub>{section.pages.map((page) => <NavLink key={page.to} to={page.to} end>{page.label}</NavLink>)}</Sub>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </Nav>
 
-          {SECTIONS.map((section) => (
-            <Section key={section.label}>
-              <SectionLabel $collapsed={folded}>{section.label}</SectionLabel>
-              {section.items.map(renderItem)}
-            </Section>
-          ))}
+        {!folded && recents.length > 0 && (
+          <Recents>
+            <p>Ouverts récemment</p>
+            {recents.map((r) => <Link key={r.to} to={r.to} title={r.label}>{r.label}</Link>)}
+          </Recents>
+        )}
 
-          <Section>
-            <SectionLabel $collapsed={folded}>Suivi</SectionLabel>
-            {renderItem({ to: '/statistics', label: 'Statistiques', icon: BarChart3 })}
-          </Section>
-        </RailNav>
-
-        <RailFoot>
-          {name && (
-            <UserRow $collapsed={folded} title={folded ? name : undefined}>
-              <User />
-              {!folded && <ItemLabel>{name}</ItemLabel>}
-            </UserRow>
-          )}
-
-          {(!narrow || open) && (
-            <ThemeSwitcher key={location.pathname} placement="sidebar" collapsed={folded}
-              currentStyle={currentStyle} onChangeStyle={onChangeStyle} isDarkMode={isDarkMode} />
-          )}
-
-          <FootButton
-            $collapsed={folded}
-            onClick={toggleDarkMode}
-            title={folded ? (isDarkMode ? 'Mode clair' : 'Mode sombre') : undefined}
-          >
-            {isDarkMode ? <Sun /> : <Moon />}
-            {!folded && <ItemLabel>{isDarkMode ? 'Mode clair' : 'Mode sombre'}</ItemLabel>}
-          </FootButton>
-
-          <FootButton
-            $collapsed={folded}
-            onClick={onLogout}
-            title={folded ? 'Déconnexion' : undefined}
-          >
-            <LogOut />
-            {!folded && <ItemLabel>Déconnexion</ItemLabel>}
-          </FootButton>
-        </RailFoot>
+        <Foot>
+          <ItemButton ref={trigger} type="button" $folded={folded} aria-expanded={coloursOpen} aria-haspopup="dialog" aria-label="Couleurs" title={folded ? 'Couleurs' : undefined} onClick={() => setColoursOpen((o) => !o)}>
+            <Palette />{!folded && 'Couleurs'}
+          </ItemButton>
+          <User $folded={folded}>
+            {!folded && <span>{userName || 'Mon compte'}</span>}
+            <IconButton type="button" onClick={onLogout} aria-label="Se déconnecter" title="Se déconnecter"><LogOut /></IconButton>
+          </User>
+        </Foot>
       </Rail>
+
+      {coloursOpen && !narrow && (
+        <Popover ref={popover} $left={width + 8} role="dialog" aria-label="Couleurs du site">{appearance}</Popover>
+      )}
     </>
   );
 }
-
-export default Sidebar;

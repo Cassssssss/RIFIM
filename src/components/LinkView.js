@@ -1,87 +1,57 @@
-// Dans src/components/LinkView.js, mettez à jour le composant :
-
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import axios from '../utils/axiosConfig';
+import cleanHtml from '../utils/cleanHtml';
 import styled from 'styled-components';
+import LoadingSpinner from './LoadingSpinner';
+import ErrorMessage from './ErrorMessage';
+import { pageLayout, pageTitle, richText } from './shared/designSystem';
 
 const ViewerContainer = styled.div`
-  max-width: 1000px;
-  margin: 20px auto;
-  padding: 20px;
-  background-color: ${props => props.theme.background};
-  border-radius: 8px;
-  box-shadow: 0 0 10px rgba(0,0,0,0.1);
+  ${pageLayout}
 `;
 
-const Content = styled.div`
-  background-color: white;
-  padding: 2rem;
-  border-radius: 8px;
-  
-  img {
-    max-width: 100%;
-    height: auto;
-  }
-`;
+const Content = styled.div`${richText}`;
 
 const Title = styled.h1`
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin-bottom: 1rem;
-  color: ${props => props.theme.text};
+  ${pageTitle}
+  margin-bottom: 1.5rem;
 `;
 
+// Une fiche liée à une question ou à une réponse d'un questionnaire.
 const LinkView = () => {
   const { questionnaireId, elementId, linkIndex } = useParams();
-  const [linkContent, setLinkContent] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchLinkContent = async () => {
-      try {
-        const response = await axios.get(`/questionnaires/${questionnaireId}/links/${elementId}`);
-        if (response.data && response.data.links && response.data.links[linkIndex]) {
-          setLinkContent(response.data.links[linkIndex]);
-        } else {
-          setError('Lien non trouvé');
+    let current = true;
+    setSheet(null);
+    setError('');
+    axios.get(`/questionnaires/${questionnaireId}/links/${elementId}`)
+      .then(({ data }) => {
+        if (!current) return;
+        if (data[linkIndex]) setSheet(data[linkIndex]);
+        else setError('Cette fiche a été supprimée.');
+      })
+      .catch((err) => {
+        console.error('Erreur lors du chargement de la fiche:', err);
+        if (current) {
+          setError(err.response?.status === 404
+            ? "Cette fiche n'existe pas, ou son questionnaire est privé."
+            : 'Impossible de charger cette fiche. Recharge la page pour réessayer.');
         }
-      } catch (error) {
-        console.error('Erreur lors du chargement du lien:', error);
-        setError('Erreur lors du chargement du contenu');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchLinkContent();
+      });
+    return () => { current = false; };
   }, [questionnaireId, elementId, linkIndex]);
 
-  if (loading) {
-    return (
-      <ViewerContainer>
-        <div>Chargement...</div>
-      </ViewerContainer>
-    );
-  }
-
-  if (error) {
-    return (
-      <ViewerContainer>
-        <div>Erreur: {error}</div>
-      </ViewerContainer>
-    );
-  }
+  if (error) return <ErrorMessage message={error} />;
+  if (!sheet) return <LoadingSpinner />;
 
   return (
     <ViewerContainer>
-      {linkContent && (
-        <>
-          <Title>{linkContent.title || 'Fiche'}</Title>
-          <Content dangerouslySetInnerHTML={{ __html: linkContent.content }} />
-        </>
-      )}
+      <Title>{sheet.title || 'Fiche'}</Title>
+      <Content dangerouslySetInnerHTML={{ __html: cleanHtml(sheet.content) }} />
     </ViewerContainer>
   );
 };

@@ -2,7 +2,6 @@ const express = require('express');
 const connectDB = require('./src/utils/db');
 const cors = require('cors');
 const path = require('path');
-const bodyParser = require('body-parser');
 const dotenv = require('dotenv');
 
 // Charger les variables d'environnement appropriées
@@ -13,11 +12,24 @@ const authRoutes = require('./routes/authRoutes');
 const caseRoutes = require('./routes/caseRoutes');
 const questionnaireRoutes = require('./routes/questionnaireRoutes');
 const protocolRoutes = require('./routes/protocolRoutes'); // ← AJOUT ICI
-const sheetRoutes = require('./routes/sheetRoutes');
 const imageRoutes = require('./routes/imageRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 5002;
+
+// L'hébergeur est devant le serveur : la vraie adresse du visiteur est la dernière qu'il ajoute.
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.set('query parser', 'simple'); // « ?champ[$ne]=… » ne devient pas une recherche dans la base
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    ...(process.env.NODE_ENV === 'production' && { 'Strict-Transport-Security': 'max-age=31536000' }),
+  });
+  next();
+});
 
 // Middleware
 const allowedOrigins = process.env.NODE_ENV === 'production' 
@@ -33,7 +45,6 @@ const allowedOrigins = process.env.NODE_ENV === 'production'
 
 app.use(cors({
   origin: function (origin, callback) {
-    console.log('Origine de la requête:', origin);
     if (!origin || allowedOrigins.indexOf(origin) !== -1) {
       callback(null, true);
     } else {
@@ -58,22 +69,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/cases', caseRoutes);
 app.use('/api/questionnaires', questionnaireRoutes);
 app.use('/api/protocols', protocolRoutes); // ← AJOUT ICI
-app.use('/api/cases', sheetRoutes);
 app.use('/api', imageRoutes.router);
-
-// Debug des routes disponibles
-console.log('Routes disponibles :');
-app._router.stack.forEach((middleware) => {
-  if (middleware.route) {
-    console.log(middleware.route.path, middleware.route.methods);
-  } else if (middleware.name === 'router') {
-    middleware.handle.stack.forEach((handler) => {
-      if (handler.route) {
-        console.log(handler.route.path, handler.route.methods);
-      }
-    });
-  }
-});
 
 // Serve static files from the React app in production
 if (process.env.NODE_ENV === 'production') {
@@ -86,8 +82,11 @@ if (process.env.NODE_ENV === 'production') {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
+  if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: 'Ce fichier est trop lourd.' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ message: 'Le contenu est trop lourd. Allège les images collées dans le texte.' });
+  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ message: err.type ? 'Demande incorrecte.' : err.message });
   console.error(err.stack);
-  res.status(500).json({ message: 'Something went wrong!', error: err.message });
+  return res.status(500).json({ message: 'Le serveur a rencontré une erreur.' });
 });
 
 app.listen(PORT, '0.0.0.0', () => {

@@ -121,7 +121,7 @@ const ImageUpload = ({ onImageUpload, currentImage, id, onAddCaption, caption, q
               className="w-full p-2 border rounded mb-4"
               value={caption}
               onChange={(e) => onAddCaption(id, e.target.value)}
-              placeholder="Entrez la légende de l'image"
+              placeholder="Entre la légende de l'image"
             />
             <div className="flex justify-end">
               <button

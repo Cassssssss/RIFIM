@@ -1,31 +1,16 @@
 import React from 'react';
-import styled from 'styled-components';
+import styled, { keyframes } from 'styled-components';
 
-const SpinnerContainer = styled.div`
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  height: 100px;
+// N'apparaît qu'après un court délai : une page rapide ne clignote pas.
+const appear = keyframes`from { visibility: hidden; } to { visibility: visible; }`;
+
+const Loading = styled.p`
+  margin: 0;
+  padding: 1.25rem 0;
+  color: ${({ theme }) => theme.textSecondary};
+  animation: ${appear} 0.25s step-end both;
 `;
 
-const Spinner = styled.div`
-  border: 4px solid #f3f3f3;
-  border-top: 4px solid #3498db;
-  border-radius: 50%;
-  width: 40px;
-  height: 40px;
-  animation: spin 1s linear infinite;
-
-  @keyframes spin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-  }
-`;
-
-const LoadingSpinner = () => (
-  <SpinnerContainer>
-    <Spinner />
-  </SpinnerContainer>
-);
+const LoadingSpinner = ({ children = 'Chargement…' }) => <Loading role="status">{children}</Loading>;
 
 export default LoadingSpinner;

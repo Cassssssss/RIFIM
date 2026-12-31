@@ -4,6 +4,7 @@ const router = express.Router();
 const Questionnaire = require('../models/Questionnaire');
 const QuestionnaireRating = require('../models/QuestionnaireRating');
 const authMiddleware = require('../middleware/authMiddleware');
+const asText = require('../middleware/asText');
 const mongoose = require('mongoose');
 
 // IMPORTANT: Les routes spécifiques DOIVENT être avant les routes avec paramètres
@@ -36,7 +37,7 @@ router.post('/:id/rate', authMiddleware, async (req, res) => {
 
     // Empêcher l'auto-notation
     if (questionnaire.user.toString() === userId) {
-      return res.status(403).json({ message: 'Vous ne pouvez pas noter votre propre questionnaire' });
+      return res.status(403).json({ message: 'Tu ne peux pas noter ton propre questionnaire' });
     }
 
     // Vérifier si l'utilisateur a déjà noté ce questionnaire
@@ -88,6 +89,32 @@ router.post('/:id/rate', authMiddleware, async (req, res) => {
   }
 });
 
+// Supprimer sa propre note
+router.delete('/:id/rate', authMiddleware, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'ID de questionnaire invalide' });
+    }
+
+    const deletedRating = await QuestionnaireRating.findOneAndDelete({ questionnaire: req.params.id, user: req.userId });
+    if (!deletedRating) {
+      return res.status(404).json({ message: 'Aucune note trouvée pour ce questionnaire' });
+    }
+
+    const questionnaire = await Questionnaire.findById(req.params.id);
+    if (questionnaire?.ratingsCount > 0) await questionnaire.removeRating(deletedRating.rating);
+
+    res.json({
+      message: 'Note supprimée avec succès',
+      averageRating: questionnaire?.averageRating || 0,
+      ratingsCount: questionnaire?.ratingsCount || 0
+    });
+  } catch (error) {
+    console.error('Erreur lors de la suppression de la note:', error);
+    res.status(500).json({ message: 'Erreur lors de la suppression de la note' });
+  }
+});
+
 // Récupérer toutes les notes d'un questionnaire public
 router.get('/:id/ratings', async (req, res) => {
   try {
@@ -113,6 +140,24 @@ router.get('/:id/ratings', async (req, res) => {
     res.status(500).json({ message: 'Erreur lors de la récupération des notes' });
   }
 });
+
+// Ce qu'une personne peut écrire dans son questionnaire : ni son propriétaire, ni ses notes, ni ses compteurs.
+const writable = (body) => Object.fromEntries(
+  ['title', 'questions', 'selectedOptions', 'crData', 'hiddenQuestions', 'pageTitles', 'links', 'tags', 'public']
+    .filter((key) => body?.[key] !== undefined).map((key) => [key, body[key]])
+);
+
+// Pour les autres lecteurs : les réponses déjà enregistrées peuvent être celles d'un patient.
+// Seules restent celles des questions masquées, que l'auteur a remplies exprès.
+function withoutAnswers(questionnaire) {
+  const hidden = normalizeHiddenQuestionsForSave(questionnaire.hiddenQuestions);
+  const hiddenOnly = (answers) => Object.fromEntries(Object.entries(answers || {}).filter(([questionId]) => hidden.includes(questionId)));
+  return {
+    ...questionnaire,
+    selectedOptions: hiddenOnly(questionnaire.selectedOptions),
+    crData: { ...questionnaire.crData, freeTexts: hiddenOnly(questionnaire.crData?.freeTexts) },
+  };
+}
 
 // 🔧 FONCTION UTILITAIRE : Normaliser hiddenQuestions pour l'affichage
 function normalizeHiddenQuestionsForDisplay(hiddenQuestions) {
@@ -157,7 +202,7 @@ router.get('/my', authMiddleware, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const search = req.query.search || '';
+    const search = asText(req.query.search);
     const modality = req.query.modality || '';
     const specialty = req.query.specialty || '';
     const location = req.query.location || '';
@@ -243,7 +288,7 @@ router.get('/public', async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const search = req.query.search || '';
+    const search = asText(req.query.search);
     const modality = req.query.modality || '';
     const specialty = req.query.specialty || '';
     const location = req.query.location || '';
@@ -282,7 +327,7 @@ router.get('/public', async (req, res) => {
 
     // Normaliser hiddenQuestions pour tous les questionnaires
     const normalizedQuestionnaires = questionnaires.map(questionnaire => ({
-      ...questionnaire,
+      ...withoutAnswers(questionnaire),
       hiddenQuestions: normalizeHiddenQuestionsForDisplay(questionnaire.hiddenQuestions),
       averageRating: questionnaire.averageRating || 0,
       ratingsCount: questionnaire.ratingsCount || 0,
@@ -313,7 +358,7 @@ router.get('/', authMiddleware, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const search = req.query.search || '';
+    const search = asText(req.query.search);
     const tags = req.query.tags || '';
     const sortBy = req.query.sortBy || 'updatedAt';
     const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
@@ -362,7 +407,7 @@ router.get('/', authMiddleware, async (req, res) => {
 
     // 🔧 CORRECTION : Normaliser hiddenQuestions pour tous les questionnaires
     const normalizedQuestionnaires = questionnaires.map(questionnaire => ({
-      ...questionnaire,
+      ...(String(questionnaire.user?._id) === req.userId ? questionnaire : withoutAnswers(questionnaire)),
       hiddenQuestions: normalizeHiddenQuestionsForDisplay(questionnaire.hiddenQuestions)
     }));
 
@@ -477,7 +522,8 @@ router.get('/:id', authMiddleware, async (req, res) => {
       });
     }
 
-    const questionnaireObject = questionnaire.toObject();
+    const mine = questionnaire.user.toString() === req.userId;
+    const questionnaireObject = mine ? questionnaire.toObject() : withoutAnswers(questionnaire.toObject());
 
     // 🔧 CORRECTION : Normaliser hiddenQuestions pour l'affichage
     questionnaireObject.hiddenQuestions = normalizeHiddenQuestionsForDisplay(questionnaire.hiddenQuestions);
@@ -551,7 +597,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     console.log('✅ Mise à jour du questionnaire:', req.params.id);
 
     // 🔧 CORRECTION : Normaliser updateData ET corriger links
-    const updateData = { ...req.body };
+    const updateData = writable(req.body);
     
     if (updateData.hiddenQuestions !== undefined) {
       updateData.hiddenQuestions = normalizeHiddenQuestionsForSave(updateData.hiddenQuestions);
@@ -580,7 +626,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
         _id: req.params.id, 
         user: req.userId 
       },
-      updateData,
+      { $set: updateData },
       { new: true }
     );
     
@@ -614,7 +660,7 @@ router.patch('/:id', authMiddleware, async (req, res) => {
         _id: req.params.id, 
         user: req.userId 
       },
-      req.body,
+      { $set: writable({ ...req.body, ...(req.body.hiddenQuestions !== undefined && { hiddenQuestions: normalizeHiddenQuestionsForSave(req.body.hiddenQuestions) }) }) },
       { new: true }
     );
     
@@ -662,7 +708,7 @@ router.post('/:id/links', authMiddleware, async (req, res) => {
     }
 
     const { elementId, content, linkIndex, title } = req.body;
-    const questionnaire = await Questionnaire.findById(req.params.id);
+    const questionnaire = await Questionnaire.findOne({ _id: req.params.id, user: req.userId });
     
     if (!questionnaire) {
       return res.status(404).json({ message: 'Questionnaire non trouvé' });
@@ -711,7 +757,7 @@ router.get('/:id/links/:elementId', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'ID de questionnaire invalide' });
     }
 
-    const questionnaire = await Questionnaire.findById(req.params.id);
+    const questionnaire = await Questionnaire.findOne({ _id: req.params.id, $or: [{ user: req.userId }, { public: true }] });
     
     if (!questionnaire) {
       return res.status(404).json({ message: 'Questionnaire non trouvé' });
@@ -724,6 +770,64 @@ router.get('/:id/links/:elementId', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('Erreur lors de la récupération des liens:', error);
     res.status(500).json({ message: 'Erreur lors de la récupération des liens' });
+  }
+});
+
+// Supprimer une fiche liée à une question ou à une réponse
+router.delete('/:id/links/:elementId/:linkIndex', authMiddleware, async (req, res) => {
+  try {
+    const { id, elementId, linkIndex } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'ID de questionnaire invalide' });
+    }
+
+    const questionnaire = await Questionnaire.findOne({ _id: id, user: req.userId });
+    const links = questionnaire?.links?.[elementId];
+    if (!Array.isArray(links) || !links[linkIndex]) {
+      return res.status(404).json({ message: 'Fiche non trouvée' });
+    }
+
+    links.splice(Number(linkIndex), 1);
+    if (links.length === 0) delete questionnaire.links[elementId];
+    questionnaire.markModified('links');
+    await questionnaire.save();
+
+    res.json({ message: 'Fiche supprimée avec succès', links });
+  } catch (error) {
+    console.error('Erreur lors de la suppression de la fiche:', error);
+    res.status(500).json({ message: 'Erreur lors de la suppression de la fiche' });
+  }
+});
+
+// Dupliquer un de ses questionnaires, phrases et fiches comprises
+router.post('/:id/duplicate', authMiddleware, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: 'ID de questionnaire invalide' });
+    }
+
+    const original = await Questionnaire.findOne({ _id: req.params.id, user: req.userId }).lean();
+    if (!original) {
+      return res.status(404).json({ message: 'Questionnaire non trouvé' });
+    }
+
+    const { title, questions, selectedOptions, crData, hiddenQuestions, pageTitles, links, tags } = original;
+    const copy = await Questionnaire.create({
+      title: `${title.slice(0, 190)} (copie)`,
+      questions,
+      selectedOptions,
+      crData,
+      hiddenQuestions: normalizeHiddenQuestionsForSave(hiddenQuestions),
+      pageTitles,
+      links,
+      tags,
+      user: req.userId
+    });
+
+    res.status(201).json({ ...copy.toObject(), hiddenQuestions: normalizeHiddenQuestionsForDisplay(copy.hiddenQuestions) });
+  } catch (error) {
+    console.error('Erreur lors de la duplication du questionnaire:', error);
+    res.status(500).json({ message: 'Erreur lors de la duplication du questionnaire' });
   }
 });
 
@@ -747,15 +851,17 @@ router.post('/:id/copy', authMiddleware, async (req, res) => {
     // 🔧 CORRECTION : Normaliser hiddenQuestions pour la copie
     const hiddenQuestionsArray = normalizeHiddenQuestionsForSave(originalQuestionnaire.hiddenQuestions);
 
-    // ✅ CORRECTION CRITIQUE : Créer une copie du questionnaire SANS new Map()
+    // Les phrases et les fiches suivent. Des réponses, seulement celles des questions masquées :
+    // les autres peuvent être celles d'un patient.
+    const hiddenOnly = (answers) => Object.fromEntries(Object.entries(answers || {}).filter(([questionId]) => hiddenQuestionsArray.includes(questionId)));
     const newQuestionnaire = new Questionnaire({
       title: `Copie de ${originalQuestionnaire.title}`,
       questions: originalQuestionnaire.questions,
-      selectedOptions: {},
-      crData: { crTexts: {}, freeTexts: {} },
+      selectedOptions: hiddenOnly(originalQuestionnaire.selectedOptions),
+      crData: { crTexts: originalQuestionnaire.crData?.crTexts || {}, freeTexts: hiddenOnly(originalQuestionnaire.crData?.freeTexts) },
       hiddenQuestions: hiddenQuestionsArray,
       pageTitles: originalQuestionnaire.pageTitles || {},
-      links: {}, // ← CORRECTION : {} au lieu de new Map()
+      links: originalQuestionnaire.links || {},
       tags: originalQuestionnaire.tags || [],
       public: false,
       user: req.userId,

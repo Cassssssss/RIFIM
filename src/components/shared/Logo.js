@@ -3,22 +3,21 @@ import styled from 'styled-components';
 
 const LogoImage = styled.img`
   display: block;
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: ${({ $size }) => $size}px;
+  height: ${({ $size }) => $size}px;
+  flex: 0 0 auto;
   object-fit: contain;
 
-  html[data-theme='dark'] & {
-    filter: brightness(0) invert(1);
-  }
+  html[data-theme='dark'] & { filter: brightness(0) invert(1); }
 `;
 
-// The adjacent RIFIM wordmark supplies the accessible brand name.
-const RifimLogo = () => (
+// Le mot « RIFIM » écrit à côté donne le nom : l'image reste décorative.
+const RifimLogo = ({ size = 40 }) => (
   <LogoImage
     src={`${process.env.PUBLIC_URL}/brand/rifim-hand.png`}
-    width="40"
-    height="40"
+    $size={size}
+    width={size}
+    height={size}
     alt=""
     aria-hidden="true"
     draggable="false"

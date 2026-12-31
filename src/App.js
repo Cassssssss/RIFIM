@@ -1,21 +1,19 @@
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Route, Routes, Navigate, useNavigate } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, Route, Routes, Navigate } from 'react-router-dom';
 import { ThemeProvider } from 'styled-components';
 import { DragDropContext } from 'react-beautiful-dnd';
-import { themes, defaultStyleId } from './themes';
+import { DEFAULT_PALETTE, paletteOf, themeFor } from './theme';
 import GlobalStyle from './GlobalStyle';
-import ThemeSwitcher from './components/ThemeSwitcher';
 import Sidebar from './components/Sidebar';
 import LoadingSpinner from './components/LoadingSpinner';
+import DialogHost from './components/shared/Dialogs';
 import Auth from './components/Auth';
 import PrivateRoute from './components/PrivateRoute';
 import PublicQuestionnairesPage from './pages/PublicQuestionnairesPage';
 import PublicCasesPage from './pages/PublicCasesPage';
-import SessionManager from './components/SessionManager';
 
 // Pages existantes
 const Home = lazy(() => import('./pages/Home'));
-const QuestionnairePage = lazy(() => import('./pages/QuestionnairePage'));
 const QuestionnaireListPage = lazy(() => import('./pages/QuestionnaireListPage'));
 const QuestionnaireCreator = lazy(() => import('./components/QuestionnaireCreator'));
 const QuestionnaireCRPage = lazy(() => import('./components/QuestionnaireCRPage'));
@@ -24,30 +22,22 @@ const RadiologyViewer = lazy(() => import('./components/RadiologyViewer'));
 const CasesPage = lazy(() => import('./pages/CasesPage'));
 const CasesListPage = lazy(() => import('./pages/CasesListPage'));
 const SheetEditor = lazy(() => import('./components/SheetEditor'));
-const TestUpload = lazy(() => import('./components/TestUpload'));
 const SheetViewer = lazy(() => import('./components/SheetViewer'));
 const LinkView = lazy(() => import('./components/LinkView'));
 
 // NOUVELLES PAGES PROTOCOLES
-const ProtocolsPersonalPage = lazy(() => import('./pages/ProtocolsPersonalPage'));
-const ProtocolsPublicPage = lazy(() => import('./pages/ProtocolsPublicPage'));
+const ProtocolsPage = lazy(() => import('./pages/ProtocolsPage'));
 const ProtocolCreatorPage = lazy(() => import('./pages/ProtocolCreatorPage'));
-const ProtocolViewPage = lazy(() => import('./pages/ProtocolViewPage'));
 
 // NOUVELLE PAGE STATISTIQUES
 const StatisticsDashboardPage = lazy(() => import('./pages/StatisticsDashboardPage'));
 
-// PAGE TEMPORAIRE POUR CHOISIR LE LOGO
-const LogoShowcasePage = lazy(() => import('./pages/LogoShowcasePage'));
-
 // NOUVEAU : Composant wrapper pour gérer la navigation dans les routes protégées
 function AppContent() {
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [styleId, setStyleId] = useState(defaultStyleId);
+  const [palette, setPalette] = useState(DEFAULT_PALETTE);
   const [user, setUser] = useState(null);
-  const styleObj = themes[styleId] || themes[defaultStyleId];
-  const theme = isDarkMode ? styleObj.dark : styleObj.light;
-  const navigate = useNavigate();
+  const theme = themeFor(palette, isDarkMode);
 
   // Gestion du thème - EXACTEMENT comme votre version originale
   useEffect(() => {
@@ -55,17 +45,9 @@ function AppContent() {
     if (savedTheme) {
       setIsDarkMode(JSON.parse(savedTheme));
     }
-    const savedStyle = localStorage.getItem('siteStyle');
-    if (savedStyle && themes[savedStyle]) {
-      setStyleId(savedStyle);
-    }
+    // Un ancien style qui n'existe plus retombe sur la palette de départ.
+    setPalette(paletteOf(localStorage.getItem('siteStyle')).id);
   }, []);
-
-  const changeStyle = (id) => {
-    if (!themes[id]) return;
-    setStyleId(id);
-    localStorage.setItem('siteStyle', id);
-  };
 
   // Gestion de l'utilisateur - EXACTEMENT comme votre version originale
   useEffect(() => {
@@ -83,56 +65,26 @@ function AppContent() {
     }
   }, []);
 
-  // Thème - applique la classe dark + synchronise toutes les variables CSS
-  // (Tailwind --color-*, polices, header) depuis le style actif.
+  // Applique le mode clair ou sombre et publie les couleurs lues par Tailwind
+  // et par la feuille de style du viewer.
   useEffect(() => {
     const root = document.documentElement;
-
-    if (isDarkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-
-    // Identifiant du style actif (pour les overrides CSS d'agencement).
-    root.setAttribute('data-style', styleId);
+    root.classList.toggle('dark', isDarkMode);
     root.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
+    Object.entries(theme.tw).forEach(([name, value]) => root.style.setProperty(`--color-${name}`, value));
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme.nav);
+    // Relu par index.html avant le premier affichage : pas d'éclair de couleur.
+    localStorage.setItem('siteBackground', theme.nav);
+  }, [isDarkMode, theme]);
 
-    const setVar = (name, value) => root.style.setProperty(name, value);
+  const changeMode = (dark) => {
+    setIsDarkMode(dark);
+    localStorage.setItem('darkMode', JSON.stringify(dark));
+  };
 
-    // Header
-    setVar('--header-background', theme.headerBackground);
-    setVar('--header-text', theme.headerText);
-
-    // Polices (utilisées aussi par index.css via var())
-    setVar('--app-font-body', theme.fonts.body);
-    setVar('--app-font-heading', theme.fonts.heading);
-
-    // Agencement (consommé par GlobalStyle : largeur, densité, titres).
-    const L = theme.layout;
-    setVar('--app-container-max', L.containerMax);
-    setVar('--app-content-pad', L.contentPad);
-    setVar('--app-font-scale', L.fontScale);
-    setVar('--app-line-height', L.lineHeight);
-    setVar('--app-heading-spacing', L.headingSpacing);
-    setVar('--app-heading-transform', L.headingTransform);
-    setVar('--app-heading-weight', L.headingWeight);
-
-    // Couleurs Tailwind (rgb « r g b » consommé via rgb(var(--color-*)))
-    const tw = theme.tw;
-    setVar('--color-primary', tw.primary);
-    setVar('--color-secondary', tw.secondary);
-    setVar('--color-accent', tw.accent);
-    setVar('--color-background', tw.background);
-    setVar('--color-surface', tw.surface);
-    setVar('--color-text', tw.text);
-    setVar('--color-border', tw.border);
-  }, [isDarkMode, theme, styleId]);
-
-  const toggleDarkMode = () => {
-    const newMode = !isDarkMode;
-    setIsDarkMode(newMode);
-    localStorage.setItem('darkMode', JSON.stringify(newMode));
+  const changePalette = (id) => {
+    setPalette(id);
+    localStorage.setItem('siteStyle', id);
   };
 
   // Login handler - EXACTEMENT comme votre version originale
@@ -162,10 +114,10 @@ function AppContent() {
       <ThemeProvider theme={theme}>
         <DragDropContext onDragEnd={onDragEnd}>
           <GlobalStyle />
+          <DialogHost />
           <div className={`app ${isDarkMode ? 'dark' : ''}`}>
             <Auth onLogin={handleLogin} />
           </div>
-          <ThemeSwitcher currentStyle={styleId} onChangeStyle={changeStyle} isDarkMode={isDarkMode} />
         </DragDropContext>
       </ThemeProvider>
     );
@@ -176,18 +128,17 @@ function AppContent() {
     <ThemeProvider theme={theme}>
       <DragDropContext onDragEnd={onDragEnd}>
         <GlobalStyle />
-        {/* .app-shell réserve la place du rail (et de la barre mobile) à partir
-            des variables publiées par Sidebar : aucune valeur en dur ici. */}
+        <DialogHost />
         <div className={`app app-shell ${isDarkMode ? 'dark' : ''}`}>
           <Sidebar
             isDarkMode={isDarkMode}
-            toggleDarkMode={toggleDarkMode}
+            onChangeMode={changeMode}
+            palette={palette}
+            onChangePalette={changePalette}
             userName={user?.username}
             onLogout={handleLogout}
-            currentStyle={styleId}
-            onChangeStyle={changeStyle}
           />
-          <main className="container">
+          <main>
             <Suspense fallback={<LoadingSpinner />}>
               <Routes>
                 {/* Routes protégées */}
@@ -196,7 +147,7 @@ function AppContent() {
                   
                   {/* Routes Questionnaires */}
                   <Route path="questionnaires" element={<QuestionnaireListPage />} />
-                  <Route path="questionnaires-list" element={<QuestionnairePage />} />
+                  <Route path="questionnaires-list" element={<Navigate to="/questionnaires" replace />} />
                   <Route path="create" element={<QuestionnaireCreator />} />
                   <Route path="edit/:id" element={<QuestionnaireCreator />} />
                   <Route path="cr/:id" element={<QuestionnaireCRPage />} />
@@ -212,26 +163,22 @@ function AppContent() {
                   <Route path="sheet-editor/:caseId" element={<SheetEditor />} />
                   
                   {/* NOUVELLES ROUTES PROTOCOLES */}
-                  <Route path="protocols/personal" element={<ProtocolsPersonalPage />} />
+                  <Route path="protocols/personal" element={<ProtocolsPage />} />
                   <Route path="protocols/create" element={<ProtocolCreatorPage />} />
                   <Route path="protocols/edit/:id" element={<ProtocolCreatorPage />} />
-                  <Route path="protocols/view/:id" element={<ProtocolViewPage />} />
+                  <Route path="protocols/view/:id" element={<ProtocolsPage />} />
                   
                   {/* NOUVELLE ROUTE STATISTIQUES */}
                   <Route path="statistics" element={<StatisticsDashboardPage />} />
 
-                  {/* ROUTE TEMPORAIRE POUR CHOISIR LE LOGO */}
-                  <Route path="logos" element={<LogoShowcasePage />} />
 
-                  {/* Routes utilitaires */}
-                  <Route path="test-upload" element={<TestUpload />} />
-                  <Route path="link/:id" element={<LinkView />} />
+                  <Route path="questionnaire/:questionnaireId/link/:elementId/:linkIndex" element={<LinkView />} />
                 </Route>
                 
                 {/* Routes publiques accessibles même sans connexion */}
                 <Route path="/public-questionnaires" element={<PublicQuestionnairesPage />} />
                 <Route path="/public-cases" element={<PublicCasesPage />} />
-                <Route path="/protocols/public" element={<ProtocolsPublicPage />} />
+                <Route path="/protocols/public" element={<ProtocolsPage />} />
                 
                 {/* Redirection par défaut */}
                 <Route path="*" element={<Navigate to="/" replace />} />
@@ -244,13 +191,25 @@ function AppContent() {
   );
 }
 
-// Composant principal avec Router
-function App() {
+// Une page qui plante ne laisse pas un écran blanc.
+// Les styles du site ont disparu avec la page en panne : celle-ci porte les siens.
+const Crash = () => {
+  const link = { color: '#1d4270', fontWeight: 600, textDecoration: 'underline' };
   return (
-    <Router>
-      <AppContent />
-    </Router>
+    <main style={{ maxWidth: '34rem', margin: '18vh auto 0', padding: '2rem', borderRadius: 16, background: '#fff', color: '#16202e', fontSize: '1.0625rem', lineHeight: 1.5 }}>
+      <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.5rem', fontWeight: 650 }}>Cette page a rencontré une erreur</h1>
+      <p style={{ margin: '0 0 1.25rem' }}>Recharge-la. Si cela recommence, reviens à l'accueil.</p>
+      <p style={{ margin: 0, display: 'flex', gap: '1.5rem' }}>
+        <a style={link} href={window.location.href}>Recharger la page</a>
+        <a style={link} href="/">Revenir à l'accueil</a>
+      </p>
+    </main>
   );
-}
+};
+
+// Ce routeur-là sait retenir une page qui contient des modifications non enregistrées.
+const router = createBrowserRouter([{ path: '*', element: <AppContent />, errorElement: <Crash /> }]);
+
+const App = () => <RouterProvider router={router} />;
 
 export default App;

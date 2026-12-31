@@ -1,14 +1,17 @@
-import { control, dangerControl, iconControl, primaryControl, quietControl } from './shared/designSystem';
-import { pageLayout, pageTitle } from './shared/designSystem';
+import { control, dialog, field, iconControl, linkControl, overlay, pageHeading, pageLayout, pageTitle, primaryControl, quietControl, segmented, stickyBar } from './shared/designSystem';
 import React, { useState, useEffect, useCallback, memo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import styled from 'styled-components';
-import { ChevronDown, ChevronUp, Plus, Trash2, Copy, Camera, Upload, ArrowUp, ArrowDown } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trash2, Copy, Camera, ImagePlus, FilePlus, ListPlus, ArrowUp, ArrowDown, Undo2, Redo2, Plus } from 'lucide-react';
 import axios from '../utils/axiosConfig';
 import QuestionnairePreview from './QuestionnairePreview';
 import LinkEditor from './LinkEditor';
-import { AlertTriangle } from 'lucide-react';
 import ImageMapEditor from './ImageMapEditor';
+import useHistory, { KEYS, changedPath } from '../utils/useHistory';
+import useUnsaved from '../utils/unsaved';
+import { ask, say } from './shared/Dialogs';
+import ErrorMessage from './ErrorMessage';
+import { afterRemoval, afterSwap, renumberKeys, withoutOption } from '../utils/renumber';
 
 // ==================== STYLED COMPONENTS MODERNISÉS COMPACTS ====================
 
@@ -16,138 +19,76 @@ const ModernCreatorWrapper = styled.div`
   ${pageLayout}
 `;
 
-const ModernTitle = styled.h1`
-  ${pageTitle}
-  margin-bottom: 1.75rem;
-  padding-bottom: 1.5rem;
-  border-bottom: 1px solid ${props => props.theme.border};
+const Head = styled.header`
+  ${pageHeading}
+  h1 { ${pageTitle} margin-right: auto; }
 `;
 
 const ModernCreatorCard = styled.div`
-  position: relative;
-  overflow: hidden;
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  padding: 1.5rem;
-  margin-bottom: 1.5rem;
-  box-shadow: ${props => props.theme.shadows.card};
-
+  min-width: 0;
 `;
 
 const ModernQuestionCard = styled.div`
-  background-color: ${props => props.theme.cardSecondary || props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.md};
-  margin-bottom: 0.75rem;
-  box-shadow: ${props => props.theme.shadows.card};
-  transition: all 0.2s ease;
-  overflow: hidden;
-
-  &:hover {
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 4px 12px ${props => props.theme.primary}20;
-  }
+  scroll-margin: 0 0 80px;
+  padding: ${({ $depth }) => ($depth > 1 ? '0.35rem 0' : '1.25rem 0 1.35rem')};
+  border-top: ${({ $depth, theme }) => ($depth > 1 ? '0' : `1px solid ${theme.border}`)};
 `;
 
 const ModernQuestionHeader = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0.75rem;
-  border-bottom: 1px solid ${props => props.theme.border};
-  background: ${props => props.depth === 0 ?
-    props.theme.cardSecondary :
-    props.theme.background};
-  transition: background-color 0.2s ease;
+  gap: 0.35rem 0.5rem;
+  > input { flex: 1 1 16rem; font-weight: 600; }
+  /* Sur téléphone : les commandes sur une ligne, la question en dessous sur toute la largeur. */
+  @media (max-width: 767px) {
+    gap: 0.35rem 0;
+    > input { order: 1; flex-basis: 100%; }
+  }
 `;
 
 const ModernQuestionContent = styled.div`
-  padding: 0.75rem;
-  background-color: ${props => props.depth % 2 === 0 ?
-    props.theme.card :
-    props.theme.cardSecondary || props.theme.background};
+  padding: 0.75rem 0 0;
+  @media (min-width: 768px) { padding-left: ${({ $depth }) => ($depth > 1 ? '0' : '7.25rem')}; }
+`;
+
+// Type de réponse, page et rappel : les réglages d'une question, sur une ligne.
+const Settings = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.1rem;
+  margin-bottom: 0.85rem;
+  color: ${({ theme }) => theme.textSecondary};
+  > label { display: inline-flex; align-items: center; gap: 0.5rem; }
+  > label > input[type='checkbox'] { width: 17px; height: 17px; margin: 0; }
+  > label > input[type='number'] { width: 68px; padding-right: 0.4rem; }
+  > label > input[type='text'] { width: 170px; }
+  select { width: auto; }
 `;
 
 const ModernInput = styled.input`
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 6px;
-  font-size: 0.9rem;
-  background-color: ${props => props.theme.card};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-  margin-bottom: ${props => props.marginBottom || '0'};
+  ${field}
   user-select: text;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 2px ${props => props.theme.primary}20;
-  }
-
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || props.theme.textLight};
-    font-size: 0.85rem;
-  }
 `;
 
 const ModernTitleInput = styled(ModernInput)`
+  min-height: 54px;
   font-size: 1.25rem;
   font-weight: 600;
   margin-bottom: 1.5rem;
-  border: none;
-  border-bottom: 2px solid ${props => props.theme.border};
-  border-radius: 0;
-  background: transparent;
-  padding: 0.75rem 0;
-
-  &:focus {
-    border-bottom-color: ${props => props.theme.primary};
-    box-shadow: none;
-  }
 `;
 
 const ModernTextarea = styled.textarea`
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 6px;
-  font-size: 0.9rem;
-  background-color: ${props => props.theme.card};
-  color: ${props => props.theme.text};
+  ${field}
+  min-height: 80px;
   resize: vertical;
-  min-height: 60px;
-  transition: all 0.2s ease;
   user-select: text;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 2px ${props => props.theme.primary}20;
-  }
-
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || props.theme.textLight};
-    font-size: 0.85rem;
-  }
 `;
 
 const ModernSelect = styled.select`
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 6px;
-  font-size: 0.9rem;
-  background-color: ${props => props.theme.card};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 2px ${props => props.theme.primary}20;
-  }
+  ${field}
+  max-width: 16rem;
 `;
 
 const CompactButton = styled.button`
@@ -158,10 +99,6 @@ const CompactSuccessButton = styled(CompactButton)`
   ${primaryControl}
 `;
 
-const CompactDangerButton = styled(CompactButton)`
-  ${dangerControl}
-`;
-
 const CompactSecondaryButton = styled(CompactButton)`
   ${control}
 `;
@@ -169,88 +106,95 @@ const CompactSecondaryButton = styled(CompactButton)`
 const CompactIconButton = styled.button`
   ${quietControl}
   ${iconControl}
-  color: ${props => props.variant === 'danger' ? props.theme.error : props.theme.textSecondary};
+  svg { width: 18px; height: 18px; stroke-width: 1.8; }
+  ${({ variant, theme }) => variant === 'danger' && `&&:hover { background: ${theme.errorLight}; color: ${theme.error}; }`}
 `;
 
-const CompactButtonGroup = styled.div`
-  display: flex;
-  justify-content: space-between;
+const Chip = styled.span`
+  display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid ${props => props.theme.border};
+  border-radius: ${({ theme }) => theme.radii.button};
+  background: ${({ theme }) => theme.segment};
+  > button:first-child { min-height: 34px; padding: 0.1rem 0.2rem 0.1rem 0.7rem; background: none; }
+  > button:last-child { min-width: 28px; min-height: 28px; margin-right: 3px; }
+`;
 
-  @media (max-width: 768px) {
-    flex-direction: column;
-    gap: 0.75rem;
-  }
+// Une fiche attachée : son titre l'ouvre, la corbeille la supprime.
+const SheetChip = ({ title, onEdit, onDelete }) => (
+  <Chip>
+    <CompactSecondaryButton type="button" onClick={onEdit} title={`Modifier : ${title}`}>{title}</CompactSecondaryButton>
+    <CompactIconButton type="button" variant="danger" onClick={onDelete} title="Supprimer la fiche" aria-label={`Supprimer la fiche ${title}`}><Trash2 /></CompactIconButton>
+  </Chip>
+);
+
+const CompactButtonGroup = styled.div`
+  ${stickyBar}
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 `;
 
 const MoveButtonGroup = styled.div`
   display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-right: 0.5rem;
 `;
 
-const ModernPreviewSection = styled(ModernCreatorCard)`
-  background: ${props => props.theme.cardSecondary || props.theme.background};
-`;
-
-const ModernPreviewTitle = styled.h3`
-  color: ${props => props.theme.primary};
-  font-size: 1.25rem;
-  font-weight: 600;
-  margin-bottom: 1rem;
+const Travel = styled.div`
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
-
-  &::before {
-    content: '👁️';
-    font-size: 1rem;
-  }
+  margin-left: auto;
 `;
 
-const PreviewContainer = styled.div`
-  padding: 0.75rem;
-  background-color: ${props => props.theme.backgroundSecondary || props.theme.card};
-  border-radius: 6px;
-  border: 1px solid ${props => props.theme.border};
-  fontSize: 0.9rem;
+const AddButton = styled.button.attrs({ type: 'button' })`
+  ${linkControl}
+  .short { display: none; }
+  @media (max-width: 767px) { .long { display: none; } .short { display: inline-block; } }
+`;
+
+const Modes = styled.div`${segmented}`;
+
+const Overlay = styled.div`${overlay}`;
+
+const Dialog = styled.div`
+  ${dialog}
+  width: 30rem;
+  h3 { margin: 0 0 0.75rem; font-size: 1.25rem; }
+  p { margin: 0 0 1.25rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
 `;
 
 const CompactOptionContainer = styled.div`
-  margin: 0.375rem 0;
-  padding: 0.5rem;
-  background-color: ${props => props.theme.background};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 6px;
-  transition: all 0.2s ease;
+  padding: 0.2rem 0;
+`;
 
-  &:hover {
-    border-color: ${props => props.theme.primary};
-    background-color: ${props => props.theme.hover};
+const OptionLine = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  > input { flex: 1; }
+  @media (max-width: 767px) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0;
+    margin-bottom: 0.4rem;
+    > input { flex: 1 0 100%; }
   }
 `;
 
 const CompactImageUpload = styled.div`
   display: inline-flex;
   align-items: center;
-  gap: 0.25rem;
-  margin-left: 0.5rem;
 `;
 
 const SubQuestionWrapper = styled.div`
-  margin-left: 1rem;
-  margin-top: 0.5rem;
-  padding-left: 0.75rem;
-  border-left: 2px solid ${props => props.theme.border};
+  margin: 0.35rem 0 0.75rem;
+  padding: 0.6rem 1rem;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: ${({ theme }) => theme.backgroundSecondary};
 `;
 
 const OptionCard = styled.div`
-  margin-bottom: 0.5rem;
+  margin: 0;
+  scroll-margin: 24px 0 96px;
 `;
 
 // ==================== COMPOSANT IMAGE UPLOAD INTÉGRÉ ====================
@@ -284,13 +228,13 @@ const ImageUploadComponent = memo(({ onImageUpload, currentImage, id, onAddCapti
         id={`image-upload-${id}`}
         disabled={uploading}
       />
-      <label htmlFor={`image-upload-${id}`} style={{ cursor: 'pointer' }}>
+      <label htmlFor={`image-upload-${id}`} title={currentImage ? "Changer l'image" : 'Ajouter une image'} style={{ cursor: 'pointer' }}>
         <CompactIconButton as="span" variant="secondary">
-          {currentImage ? <Camera size={14} /> : <Upload size={14} />}
+          {currentImage ? <Camera /> : <ImagePlus />}
         </CompactIconButton>
       </label>
 
-      {uploading && <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>...</span>}
+      {uploading && <span>Envoi…</span>}
 
       {currentImage && (
         <div
@@ -302,7 +246,7 @@ const ImageUploadComponent = memo(({ onImageUpload, currentImage, id, onAddCapti
             variant="secondary"
             onClick={() => setShowCaptionModal(true)}
           >
-            <Camera size={14} />
+            <Camera />
           </CompactIconButton>
 
           {showPreview && (
@@ -312,57 +256,38 @@ const ImageUploadComponent = memo(({ onImageUpload, currentImage, id, onAddCapti
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 10,
-              padding: '0.5rem',
-              backgroundColor: 'white',
-              borderRadius: '6px',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-              border: '1px solid #e5e7eb'
+              padding: '6px',
+              borderRadius: '12px',
+              backgroundColor: '#000',
+              color: '#fff'
             }}>
               <img
                 src={currentImage}
                 alt="Preview"
                 style={{ maxWidth: '150px', maxHeight: '100px', objectFit: 'contain' }}
               />
-              {caption && <p style={{ marginTop: '0.25rem', fontSize: '0.75rem', color: '#6b7280' }}>{caption}</p>}
+              {caption && <p style={{ margin: '4px 0 0' }}>{caption}</p>}
             </div>
           )}
         </div>
       )}
 
       {showCaptionModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '100%',
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          justifyContent: 'center',
-          alignItems: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '8px',
-            width: '90%',
-            maxWidth: '400px'
-          }}>
-            <h3 style={{ marginBottom: '1rem', fontSize: '1.1rem', fontWeight: '600' }}>Ajouter une légende</h3>
+        <Overlay>
+          <Dialog role="dialog" aria-modal="true" aria-label="Légende de l'image">
+            <h3>Légende de l'image</h3>
             <ModernTextarea
               value={caption || ''}
               onChange={(e) => onAddCaption(id, e.target.value)}
-              placeholder="Entrez la légende de l'image"
-              style={{ marginBottom: '1rem' }}
+              aria-label="Légende de l'image"
             />
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <div className="actions">
               <CompactButton onClick={() => setShowCaptionModal(false)}>
                 Fermer
               </CompactButton>
             </div>
-          </div>
-        </div>
+          </Dialog>
+        </Overlay>
       )}
     </CompactImageUpload>
   );
@@ -370,23 +295,47 @@ const ImageUploadComponent = memo(({ onImageUpload, currentImage, id, onAddCapti
 
 // ==================== COMPOSANT PRINCIPAL ====================
 
+const EMPTY = {
+  title: '',
+  questions: [],
+  selectedOptions: {},
+  crData: { crTexts: {}, freeTexts: {} },
+  links: {},
+  pageTitles: {}
+};
+
+// Un identifiant différent même pour les éléments créés dans la même milliseconde.
+let created = 0;
+const newId = () => { created += 1; return `${Date.now()}-${created}`; };
+
+// Champs qui changent à chaque lettre ou à chaque pixel : une seule action à annuler.
+const CONTINUOUS = ['text', 'page', 'image', 'questionImage'];
+
 const QuestionnaireCreator = () => {
+  const [showPreview, setShowPreview] = useState(false);
   const { id } = useParams();
   const navigate = useNavigate();
-  const [questionnaire, setQuestionnaire] = useState({
-    title: '',
-    questions: [],
-    selectedOptions: {},
-    crData: { crTexts: {}, freeTexts: {} },
-    pageTitles: {}
-  });
 
   const [expandedQuestions, setExpandedQuestions] = useState({});
-  const [questionLinks, setQuestionLinks] = useState({});
   const [showLinkEditor, setShowLinkEditor] = useState(false);
   const [currentEditingElement, setCurrentEditingElement] = useState({ elementId: null, linkIndex: null });
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const [linkToDelete, setLinkToDelete] = useState(null);
+  const [missing, setMissing] = useState(false);
+
+  // Toute modification passe par l'historique : Cmd+Z ou Ctrl+Z l'annule. Les fiches
+  // sont en plus enregistrées aussitôt sur le serveur.
+  const history = useHistory(EMPTY, { enabled: !showLinkEditor });
+  const { value: questionnaire, set: setQuestionnaire, reset: resetQuestionnaire, jump } = history;
+  const leaveFreely = useUnsaved(history.dirty);
+
+  // Après un retour, on montre l'endroit modifié s'il est hors de l'écran.
+  useEffect(() => {
+    if (!jump) return;
+    const path = changedPath(jump.from.questions, questionnaire.questions);
+    for (; path.length; path.pop()) {
+      const place = document.querySelector(`[data-path="${path.join('-')}"]`);
+      if (place) { place.scrollIntoView({ block: 'nearest' }); return; }
+    }
+  }, [jump, questionnaire.questions]);
 
   // Chargement des données si en mode édition
   useEffect(() => {
@@ -395,33 +344,30 @@ const QuestionnaireCreator = () => {
         try {
           const response = await axios.get(`/questionnaires/${id}`);
           const data = response.data;
-          setQuestionnaire({
+          resetQuestionnaire({
             title: data.title || '',
             questions: data.questions || [],
             selectedOptions: data.selectedOptions || {},
             crData: data.crData || { crTexts: {}, freeTexts: {} },
+            links: data.links || {},
             pageTitles: data.pageTitles || {}
           });
-
-          if (data.links) {
-            setQuestionLinks(data.links);
-          }
         } catch (error) {
           console.error('Erreur lors du chargement:', error);
-          alert('Erreur lors du chargement du questionnaire');
+          setMissing(true); // surtout pas un formulaire vide : l'enregistrer effacerait tout
         }
       };
       fetchQuestionnaire();
     }
-  }, [id]);
+  }, [id, resetQuestionnaire]);
 
   // Fonctions de gestion des questions
   const updateQuestionnaire = useCallback((field, value) => {
     setQuestionnaire(prev => ({
       ...prev,
       [field]: value
-    }));
-  }, []);
+    }), field);
+  }, [setQuestionnaire]);
 
   // Fonction pour déplacer une question vers le haut ou le bas
   const moveQuestion = useCallback((path, direction) => {
@@ -451,11 +397,12 @@ const QuestionnaireCreator = () => {
         const temp = parentArray[currentIndex];
         parentArray[currentIndex] = parentArray[newIndex];
         parentArray[newIndex] = temp;
+        return { ...prev, questions: newQuestions, links: renumberKeys(prev.links, path.slice(0, -1), afterSwap(currentIndex, newIndex)) };
       }
 
-      return { ...prev, questions: newQuestions };
+      return prev;
     });
-  }, []);
+  }, [setQuestionnaire]);
 
   const toggleQuestion = useCallback((path) => {
     setExpandedQuestions(prev => {
@@ -481,8 +428,8 @@ const QuestionnaireCreator = () => {
         current[path[path.length - 1]][field] = value;
       }
       return { ...prev, questions: updatedQuestions };
-    });
-  }, []);
+    }, CONTINUOUS.includes(field) ? `${path.join('-')}/${field}` : undefined);
+  }, [setQuestionnaire]);
 
   const handleQuestionImageUpload = useCallback(async (e, path) => {
     const file = e.target.files[0];
@@ -540,10 +487,10 @@ const QuestionnaireCreator = () => {
   const duplicateQuestion = useCallback((question) => {
     const deepCopy = JSON.parse(JSON.stringify(question));
     const updateIds = (q) => {
-      q.id = Date.now().toString();
+      q.id = newId();
       if (q.options) {
         q.options.forEach(option => {
-          option.id = Date.now().toString();
+          option.id = newId();
           if (option.subQuestions) {
             option.subQuestions.forEach(updateIds);
           }
@@ -590,7 +537,7 @@ const QuestionnaireCreator = () => {
 
       return { ...prev, questions: addRecursive(updatedQuestions, path) };
     });
-  }, []);
+  }, [setQuestionnaire]);
 
   const addOption = useCallback((path) => {
     setQuestionnaire(prev => {
@@ -609,7 +556,7 @@ const QuestionnaireCreator = () => {
       current.options.push({ id: Date.now().toString(), text: '', subQuestions: [] });
       return { ...prev, questions: updatedQuestions };
     });
-  }, []);
+  }, [setQuestionnaire]);
 
   const deleteQuestion = useCallback((path) => {
     setQuestionnaire(prev => {
@@ -631,11 +578,11 @@ const QuestionnaireCreator = () => {
         current.splice(index, 1);
       }
 
-      return { ...prev, questions: updatedQuestions };
+      return { ...prev, questions: updatedQuestions, links: renumberKeys(prev.links, parentPath, afterRemoval(index)) };
     });
-  }, []);
+  }, [setQuestionnaire]);
 
-  const deleteOption = useCallback((path) => {
+  const deleteOption = useCallback((path, questionId) => {
     setQuestionnaire(prev => {
       const updatedQuestions = JSON.parse(JSON.stringify(prev.questions));
       const parentPath = path.slice(0, -1);
@@ -649,19 +596,20 @@ const QuestionnaireCreator = () => {
         }
       }
       current.splice(index, 1);
-      return { ...prev, questions: updatedQuestions };
+      return withoutOption({ ...prev, questions: updatedQuestions }, questionId, path);
     });
-  }, []);
+  }, [setQuestionnaire]);
 
   // ✅ FONCTION handleSave CORRIGÉE - NE PAS REDIRIGER LORS DE LA CRÉATION
   const handleSave = useCallback(async () => {
     try {
       if (!questionnaire.title) {
-        alert('Le titre du questionnaire est requis');
+        say('Donne un titre au questionnaire pour l’enregistrer.', { error: true });
         return;
       }
 
-      // ✅ CORRECTION PRINCIPALE : S'assurer que TOUS les champs sont correctement formatés et envoyés
+      // Seulement ce qui se modifie ici. Étiquettes, partage, notes, vues et questions
+      // masquées se règlent ailleurs : les envoyer remettrait à zéro ceux du serveur.
       const dataToSave = {
         title: questionnaire.title,
         questions: questionnaire.questions.map(question => ({
@@ -680,23 +628,6 @@ const QuestionnaireCreator = () => {
           freeTexts: questionnaire.crData?.freeTexts || {}
         },
 
-        // ✅ CORRECTION CRITIQUE : S'assurer que hiddenQuestions est un objet, pas un tableau ou une chaîne
-        hiddenQuestions: (() => {
-          const hidden = questionnaire.hiddenQuestions;
-          if (!hidden) return {};
-          if (typeof hidden === 'string') {
-            try {
-              return JSON.parse(hidden);
-            } catch {
-              return {};
-            }
-          }
-          if (Array.isArray(hidden)) return {};
-          if (typeof hidden === 'object') return hidden;
-          return {};
-        })(),
-
-        // ✅ AJOUT des champs manquants pour la création initiale - AVEC VÉRIFICATION DU TYPE
         pageTitles: (() => {
           const titles = questionnaire.pageTitles;
           if (!titles) return {};
@@ -712,7 +643,7 @@ const QuestionnaireCreator = () => {
         })(),
 
         links: (() => {
-          const links = questionLinks;
+          const { links } = questionnaire;
           if (!links) return {};
           if (typeof links === 'string') {
             try {
@@ -723,111 +654,28 @@ const QuestionnaireCreator = () => {
           }
           if (typeof links === 'object' && !Array.isArray(links)) return links;
           return {};
-        })(),
-
-        tags: (() => {
-          const tags = questionnaire.tags;
-          if (!tags) return [];
-          if (typeof tags === 'string') {
-            try {
-              const parsed = JSON.parse(tags);
-              return Array.isArray(parsed) ? parsed : [];
-            } catch {
-              return [];
-            }
-          }
-          if (Array.isArray(tags)) return tags;
-          return [];
-        })(),
-
-        public: Boolean(questionnaire.public || false),
-
-        // Champs par défaut pour les nouvelles créations
-        averageRating: Number(questionnaire.averageRating || 0),
-        ratingsCount: Number(questionnaire.ratingsCount || 0),
-        views: Number(questionnaire.views || 0),
-        copies: Number(questionnaire.copies || 0)
+        })()
       };
 
-      console.log('✅ ID du questionnaire:', id);
-      console.log('✅ Données envoyées au serveur (vérifiées):', {
-        title: dataToSave.title,
-        questionsCount: dataToSave.questions.length,
-        selectedOptionsType: typeof dataToSave.selectedOptions,
-        selectedOptionsCount: Object.keys(dataToSave.selectedOptions).length,
-        hiddenQuestionsType: typeof dataToSave.hiddenQuestions,
-        hiddenQuestionsContent: dataToSave.hiddenQuestions,
-        pageTitlesType: typeof dataToSave.pageTitles,
-        linksType: typeof dataToSave.links,
-        tagsType: typeof dataToSave.tags,
-        tagsCount: dataToSave.tags.length,
-        public: dataToSave.public
-      });
-
-      let response;
       if (id) {
         // MISE À JOUR d'un questionnaire existant
-        console.log('✅ Mise à jour du questionnaire existant...');
-        response = await axios.put(`/questionnaires/${id}`, dataToSave);
-        console.log('✅ Questionnaire mis à jour:', response.data);
-
-        // Mettre à jour l'état local avec la réponse du serveur
-        if (response.data) {
-          setQuestionnaire(prev => ({
-            ...prev,
-            ...response.data
-          }));
-        }
-
-        alert('✅ Questionnaire sauvegardé avec succès');
+        await axios.put(`/questionnaires/${id}`, dataToSave);
+        say('Questionnaire enregistré.');
+        leaveFreely();
         navigate('/questionnaires'); // Rediriger vers la liste après mise à jour
 
       } else {
-        // ✅ CRÉATION d'un nouveau questionnaire - NE PAS REDIRIGER AUTOMATIQUEMENT
-        console.log('✅ Création d\'un nouveau questionnaire...');
-        console.log('🔍 Questions à sauvegarder:', dataToSave.questions);
-
-        response = await axios.post('/questionnaires', dataToSave);
-        console.log('✅ Nouveau questionnaire créé:', response.data);
-
-        if (response.data && response.data._id) {
-          console.log('✅ Mise à jour de l\'état local avec l\'ID:', response.data._id);
-
-          // 🚨 CORRECTION : Utiliser les questions envoyées si celles reçues sont vides
-          const questionsToUse = (response.data.questions && response.data.questions.length > 0)
-            ? response.data.questions
-            : dataToSave.questions;
-
-          console.log('🔍 Questions utilisées pour l\'état local:', questionsToUse);
-
-          setQuestionnaire(prev => ({
-            ...prev,
-            ...response.data,
-            // 🚨 CORRECTION CRITIQUE : S'assurer que les questions sont bien préservées
-            questions: questionsToUse
-          }));
-
-          // ✅ CORRECTION PRINCIPALE : Mettre à jour l'URL sans rediriger pour éviter la perte des questions
-          const newId = response.data._id;
-          console.log('✅ Mise à jour de l\'URL sans redirection:', newId);
-          window.history.replaceState(null, null, `/edit/${newId}`);
-          // NE PAS utiliser navigate() pour éviter la perte des données
-          // navigate(`/edit/${newId}`); // ← SUPPRIMÉ pour corriger le problème
-
-alert('✅ Questionnaire créé avec succès !');
-setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir ici pour éviter l'exécution du reste
-        }
+        await axios.post('/questionnaires', dataToSave);
+        say('Questionnaire créé.');
+        leaveFreely();
+        navigate('/questionnaires');
       }
-
-      console.log('✅ Réponse serveur:', response.data);
-
     } catch (error) {
-      console.error('❌ Détails complets de l\'erreur:', error);
-      console.error('❌ Données de la requête:', error?.config?.data);
-      console.error('❌ Réponse serveur:', error?.response?.data);
-      alert(`❌ Erreur lors de la sauvegarde: ${error?.response?.data?.message || error.message}`);
+      console.error("Erreur lors de l'enregistrement:", error);
+      // La session expirée et la panne du serveur ont déjà leur message.
+      if (![401, 500].includes(error.response?.status)) say(error.response?.data?.message || "Le questionnaire n'a pas pu être enregistré. Vérifie ta connexion.", { error: true });
     }
-  }, [questionnaire, id, navigate, questionLinks]);
+  }, [questionnaire, id, navigate, leaveFreely]);
 
   const handleFreeTextChange = useCallback((questionId, value) => {
     setQuestionnaire(prev => ({
@@ -839,8 +687,8 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
           [questionId]: value
         }
       }
-    }));
-  }, []);
+    }), `reponse/${questionId}`, { saved: true });
+  }, [setQuestionnaire]);
 
   const handleOptionChange = useCallback((questionId, optionIndex, questionType) => {
     setQuestionnaire(prev => {
@@ -865,74 +713,41 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
 
       return updatedQuestionnaire;
     });
-  }, []);
+  }, [setQuestionnaire]);
 
   // Gestion des liens
   const handleOpenLinkEditor = useCallback((elementId, linkIndex) => {
     if (!id) {
-      alert("Vous devez d'abord sauvegarder le questionnaire avant d'ajouter des liens.");
+      say("Enregistre d'abord le questionnaire pour ajouter une fiche.", { error: true });
       return;
     }
     setCurrentEditingElement({ elementId, linkIndex });
     setShowLinkEditor(true);
   }, [id]);
 
+  // Le serveur d'abord : l'écran ne montre que ce qui est vraiment enregistré.
   const handleSaveLink = useCallback(async (elementId, content, linkIndex, title) => {
     try {
-      const updatedLinks = { ...questionLinks };
-
-      if (!updatedLinks[elementId]) {
-        updatedLinks[elementId] = [];
-      }
-
-      const newLink = { content, title, date: new Date() };
-
-      if (typeof linkIndex !== 'undefined') {
-        updatedLinks[elementId][linkIndex] = newLink;
-      } else {
-        updatedLinks[elementId].push(newLink);
-      }
-
-      setQuestionLinks(updatedLinks);
-
-      await axios.post(`/questionnaires/${id}/links`, {
-        elementId,
-        content,
-        linkIndex,
-        title
-      });
-
+      const { data } = await axios.post(`/questionnaires/${id}/links`, { elementId, content, linkIndex, title });
+      setQuestionnaire((prev) => ({ ...prev, links: { ...prev.links, [elementId]: data.links } }), undefined, { saved: true });
+      return true;
     } catch (error) {
-      console.error('Erreur lors de la sauvegarde du lien:', error);
+      console.error('Erreur lors de la sauvegarde de la fiche:', error);
+      say("La fiche n'a pas pu être enregistrée.", { error: true });
+      return false;
     }
-  }, [questionLinks, id]);
+  }, [id, setQuestionnaire]);
 
   const handleDeleteLink = useCallback(async (elementId, linkIndex) => {
+    if (!await ask({ title: 'Supprimer cette fiche ?', text: 'Son contenu sera perdu, sans retour possible.', confirm: 'Supprimer la fiche', danger: true })) return;
     try {
-      await axios.delete(`/questionnaires/${id}/links/${elementId}/${linkIndex}`);
-
-      setQuestionLinks(prev => {
-        const updated = { ...prev };
-        if (updated[elementId]) {
-          updated[elementId] = updated[elementId].filter((_, index) => index !== linkIndex);
-          if (updated[elementId].length === 0) {
-            delete updated[elementId];
-          }
-        }
-        return updated;
-      });
+      const { data } = await axios.delete(`/questionnaires/${id}/links/${elementId}/${linkIndex}`);
+      setQuestionnaire((prev) => ({ ...prev, links: { ...prev.links, [elementId]: data.links } }), undefined, { saved: true });
     } catch (error) {
-      console.error('Erreur lors de la suppression du lien:', error);
+      console.error('Erreur lors de la suppression de la fiche:', error);
+      say("La fiche n'a pas pu être supprimée.", { error: true });
     }
-  }, [id]);
-
-  const handleDeleteLinkConfirm = async () => {
-    if (linkToDelete) {
-      await handleDeleteLink(linkToDelete.elementId, linkToDelete.index);
-      setLinkToDelete(null);
-      setShowDeleteConfirm(false);
-    }
-  };
+  }, [id, setQuestionnaire]);
 
   // Fonction pour déterminer si les boutons de déplacement doivent être actifs
   const canMoveUp = useCallback((path) => {
@@ -962,11 +777,11 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
     const isExpanded = expandedQuestions[path.join('-')] ?? true;
     const questionId = path.join('-');
     const depth = path.length;
-    const links = questionLinks[questionId] || [];
+    const links = questionnaire.links[questionId] || [];
 
     return (
-      <ModernQuestionCard key={question.id || questionId}>
-        <ModernQuestionHeader depth={depth}>
+      <ModernQuestionCard key={question.id || questionId} $depth={depth} data-path={questionId}>
+        <ModernQuestionHeader>
           {/* Boutons de déplacement */}
           <MoveButtonGroup>
             <CompactIconButton
@@ -975,7 +790,7 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
               disabled={!canMoveUp(path)}
               title="Déplacer vers le haut"
             >
-              <ArrowUp size={12} />
+              <ArrowUp />
             </CompactIconButton>
             <CompactIconButton
               variant="move"
@@ -983,85 +798,24 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
               disabled={!canMoveDown(path)}
               title="Déplacer vers le bas"
             >
-              <ArrowDown size={12} />
+              <ArrowDown />
             </CompactIconButton>
           </MoveButtonGroup>
 
           <CompactIconButton
             variant="secondary"
             onClick={() => toggleQuestion(path)}
-            style={{ marginRight: '0.5rem' }}
+            aria-label={isExpanded ? 'Replier' : 'Déplier'}
           >
-            {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            {isExpanded ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
           </CompactIconButton>
 
           <ModernInput
             value={question.text || ''}
             onChange={(e) => updateQuestion(path, 'text', e.target.value)}
-            placeholder="Tapez votre question ici..."
-            style={{
-              marginLeft: '0.5rem',
-              flex: 1,
-              marginBottom: 0,
-              fontSize: '0.9rem'
-            }}
+            placeholder="Question"
+            aria-label="Question"
           />
-
-          {/* Gestion de la page et "Important?" pour les questions de niveau 1 */}
-          {depth === 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginLeft: '0.5rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <input
-                  type="checkbox"
-                  checked={question.isImportantToCheck || false}
-                  onChange={(e) => updateQuestion(path, 'isImportantToCheck', e.target.checked)}
-                  style={{ width: '16px', height: '16px' }}
-                />
-                <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>Important?</span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>Page:</span>
-                <input
-                  type="number"
-                  min="1"
-                  value={question.page || 1}
-                  onChange={(e) => updateQuestion(path, 'page', Math.max(1, parseInt(e.target.value) || 1))}
-                  style={{
-                    width: '50px',
-                    padding: '0.25rem',
-                    fontSize: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '4px',
-                    userSelect: 'text'
-                  }}
-                />
-                <input
-                  type="text"
-                  value={questionnaire.pageTitles[question.page] ?? ''}
-                  onChange={(e) => {
-                    const pageNumber = question.page || 1;
-                    setQuestionnaire(prev => ({
-                      ...prev,
-                      pageTitles: {
-                        ...prev.pageTitles,
-                        [pageNumber]: e.target.value || ''
-                      }
-                    }));
-                  }}
-                  placeholder={`Titre page ${question.page || 1}`}
-                  style={{
-                    width: '120px',
-                    padding: '0.25rem',
-                    fontSize: '0.75rem',
-                    border: '1px solid #d1d5db',
-                    borderRadius: '4px',
-                    userSelect: 'text'
-                  }}
-                />
-              </div>
-            </div>
-          )}
 
           {/* Images pour les questions */}
           <ImageUploadComponent
@@ -1074,38 +828,18 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
           />
 
           {/* Boutons des liens existants */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginLeft: '0.5rem' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.25rem' }}>
             {links.map((link, index) => (
-              <div key={index} style={{ display: 'flex', alignItems: 'center' }}>
-                <CompactSecondaryButton
-                  onClick={() => handleOpenLinkEditor(questionId, index)}
-                  style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }}
-                  title={`Éditer: ${link.title || `Fiche ${index + 1}`}`}
-                >
-                  {link.title || `Fiche ${index + 1}`}
-                  <CompactIconButton
-                    variant="danger"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setLinkToDelete({ elementId: questionId, index });
-                      setShowDeleteConfirm(true);
-                    }}
-                    style={{ marginLeft: '0.25rem', padding: '0.125rem' }}
-                    title="Supprimer la fiche"
-                  >
-                    <Trash2 size={10} />
-                  </CompactIconButton>
-                </CompactSecondaryButton>
-              </div>
+              <SheetChip key={index} title={link.title || `Fiche ${index + 1}`} onEdit={() => handleOpenLinkEditor(questionId, index)} onDelete={() => handleDeleteLink(questionId, index)} />
             ))}
 
             <CompactIconButton
               variant="secondary"
               onClick={() => handleOpenLinkEditor(questionId)}
-              title={!id ? "Sauvegardez d'abord le questionnaire" : "Ajouter une nouvelle fiche"}
+              title={!id ? "Enregistre d'abord le questionnaire pour ajouter une fiche" : "Ajouter une fiche"}
               disabled={!id}
             >
-              <Plus size={12} />
+              <FilePlus />
             </CompactIconButton>
           </div>
 
@@ -1118,7 +852,7 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
               }}
               title="Dupliquer"
             >
-              <Copy size={14} />
+              <Copy />
             </CompactIconButton>
 
             <CompactIconButton
@@ -1126,34 +860,72 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
               onClick={() => deleteQuestion(path)}
               title="Supprimer"
             >
-              <Trash2 size={14} />
+              <Trash2 />
             </CompactIconButton>
           </div>
         </ModernQuestionHeader>
 
         {isExpanded && (
-          <ModernQuestionContent depth={depth}>
-            <ModernSelect
-              value={question.type || 'single'}
-              onChange={(e) => updateQuestion(path, 'type', e.target.value)}
-              style={{ marginBottom: '0.75rem' }}
-            >
-              <option value="single">Choix unique</option>
-              <option value="multiple">Choix multiple</option>
-              <option value="text">Texte libre</option>
-              <option value="number">Numérique</option>
-              <option value="imageMap">Image interactive</option>
-            </ModernSelect>
+          <ModernQuestionContent $depth={depth}>
+            <Settings>
+              <ModernSelect
+                aria-label="Type de réponse"
+                value={question.type || 'single'}
+                onChange={(e) => updateQuestion(path, 'type', e.target.value)}
+              >
+                <option value="single">Choix unique</option>
+                <option value="multiple">Choix multiple</option>
+                <option value="text">Texte libre</option>
+                <option value="number">Numérique</option>
+                <option value="imageMap">Image interactive</option>
+              </ModernSelect>
+              {depth === 1 && (
+                <>
+                  <label>
+                    Page
+                    <ModernInput
+                      type="number"
+                      min="1"
+                      value={question.page || 1}
+                      onChange={(e) => updateQuestion(path, 'page', Math.max(1, parseInt(e.target.value) || 1))}
+                    />
+                  </label>
+                  <label>
+                    Nom de la page
+                    <ModernInput
+                      type="text"
+                      value={questionnaire.pageTitles[question.page || 1] ?? ''}
+                      onChange={(e) => {
+                        const pageNumber = question.page || 1;
+                        setQuestionnaire(prev => ({
+                          ...prev,
+                          pageTitles: {
+                            ...prev.pageTitles,
+                            [pageNumber]: e.target.value || ''
+                          }
+                        }), `page/${pageNumber}`);
+                      }}
+                      placeholder={`Page ${question.page || 1}`}
+                    />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={question.isImportantToCheck || false}
+                      onChange={(e) => updateQuestion(path, 'isImportantToCheck', e.target.checked)}
+                    />
+                    À ne pas oublier
+                  </label>
+                </>
+              )}
+            </Settings>
 
             {/* Gestion des images pour les questions imageMap */}
             {question.type === 'imageMap' && (
               <div style={{ marginBottom: '0.75rem' }}>
                 {!question.questionImage?.src ? (
                   <div style={{
-                    border: '2px dashed #d1d5db',
-                    borderRadius: '6px',
-                    padding: '1rem',
-                    textAlign: 'center'
+                    padding: '0.5rem 0'
                   }}>
                     <input
                       type="file"
@@ -1164,12 +936,8 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                     />
                     <label
                       htmlFor={`question-image-${questionId}`}
-                      style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                     >
-                      <Camera size={32} style={{ color: '#9ca3af', marginBottom: '0.5rem' }} />
-                      <span style={{ color: '#6b7280', fontSize: '0.9rem' }}>
-                        Cliquez pour ajouter l'image de la question
-                      </span>
+                      <CompactSecondaryButton as="span"><ImagePlus /> Choisir l'image de la question</CompactSecondaryButton>
                     </label>
                   </div>
                 ) : (
@@ -1178,7 +946,7 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                       <img
                         src={question.questionImage.src}
                         alt="Question"
-                        style={{ width: '100%', borderRadius: '6px' }}
+                        style={{ width: '100%' }}
                       />
                       <div style={{ position: 'absolute', top: '0.5rem', right: '0.5rem' }}>
                         <input
@@ -1193,7 +961,7 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                           style={{ cursor: 'pointer' }}
                         >
                           <CompactIconButton as="span" variant="secondary">
-                            <Camera size={14} />
+                            <Camera />
                           </CompactIconButton>
                         </label>
                       </div>
@@ -1216,16 +984,16 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
 
             {/* Options pour choix unique/multiple */}
             {['single', 'multiple'].includes(question.type) && (
-              <div style={{ marginTop: '0.75rem' }}>
+              <div>
                 {question.options?.map((option, oIndex) => (
-                  <OptionCard key={option.id || `${questionId}-option-${oIndex}`}>
+                  <OptionCard key={option.id || `${questionId}-option-${oIndex}`} data-path={`${questionId}-options-${oIndex}`}>
                     <CompactOptionContainer>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <OptionLine>
                         <ModernInput
                           value={option.text || ''}
                           onChange={(e) => updateQuestion([...path, 'options', oIndex], 'text', e.target.value)}
                           placeholder={`Option ${oIndex + 1}`}
-                          style={{ flex: 1, marginBottom: 0 }}
+                          aria-label={`Option ${oIndex + 1}`}
                         />
 
                         {/* Images pour les options */}
@@ -1240,27 +1008,8 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
 
                         {/* Fiches pour les options */}
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-                          {(questionLinks[`${questionId}-options-${oIndex}`] || []).map((link, index) => (
-                            <CompactSecondaryButton
-                              key={index}
-                              onClick={() => handleOpenLinkEditor(`${questionId}-options-${oIndex}`, index)}
-                              style={{ fontSize: '0.7rem', padding: '0.25rem 0.5rem' }}
-                              title={`Éditer: ${link.title || `Fiche ${index + 1}`}`}
-                            >
-                              {link.title || `Fiche ${index + 1}`}
-                              <CompactIconButton
-                                variant="danger"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setLinkToDelete({ elementId: `${questionId}-options-${oIndex}`, index });
-                                  setShowDeleteConfirm(true);
-                                }}
-                                style={{ marginLeft: '0.25rem', padding: '0.125rem' }}
-                                title="Supprimer la fiche"
-                              >
-                                <Trash2 size={10} />
-                              </CompactIconButton>
-                            </CompactSecondaryButton>
+                          {(questionnaire.links[`${questionId}-options-${oIndex}`] || []).map((link, index) => (
+                            <SheetChip key={index} title={link.title || `Fiche ${index + 1}`} onEdit={() => handleOpenLinkEditor(`${questionId}-options-${oIndex}`, index)} onDelete={() => handleDeleteLink(`${questionId}-options-${oIndex}`, index)} />
                           ))}
 
                           <CompactIconButton
@@ -1268,26 +1017,26 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                             onClick={() => handleOpenLinkEditor(`${questionId}-options-${oIndex}`)}
                             title="Ajouter une fiche"
                           >
-                            <Plus size={12} />
+                            <FilePlus />
                           </CompactIconButton>
                         </div>
-
-                        <CompactIconButton
-                          variant="danger"
-                          onClick={() => deleteOption([...path, 'options', oIndex])}
-                          title="Supprimer l'option"
-                        >
-                          <Trash2 size={14} />
-                        </CompactIconButton>
 
                         <CompactIconButton
                           variant="secondary"
                           onClick={() => addQuestion([...path, 'options', oIndex, 'subQuestions'])}
                           title="Ajouter une sous-question"
                         >
-                          <Plus size={14} />
+                          <ListPlus />
                         </CompactIconButton>
-                      </div>
+
+                        <CompactIconButton
+                          variant="danger"
+                          onClick={() => deleteOption([...path, 'options', oIndex], question.id)}
+                          title="Supprimer l'option"
+                        >
+                          <Trash2 />
+                        </CompactIconButton>
+                      </OptionLine>
 
                       {/* Sous-questions */}
                       {option.subQuestions?.length > 0 && (
@@ -1301,40 +1050,35 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                   </OptionCard>
                 ))}
 
-                <CompactButton
-                  onClick={() => addOption(path)}
-                  style={{ marginTop: '0.5rem' }}
-                >
-                  <Plus size={14} />
-                  Ajouter une option
-                </CompactButton>
+                <AddButton onClick={() => addOption(path)}>Ajouter une option</AddButton>
               </div>
             )}
           </ModernQuestionContent>
         )}
       </ModernQuestionCard>
     );
-  }, [expandedQuestions, moveQuestion, toggleQuestion, updateQuestion, handleQuestionImageUpload, duplicateQuestion, addQuestion, deleteQuestion, deleteOption, addOption, questionnaire.title, handleOpenLinkEditor, questionLinks, handleImageUpload, handleAddCaption, questionnaire.pageTitles, setQuestionnaire, canMoveUp, canMoveDown]);
+  }, [expandedQuestions, moveQuestion, toggleQuestion, updateQuestion, handleQuestionImageUpload, duplicateQuestion, addQuestion, deleteQuestion, deleteOption, addOption, questionnaire.title, handleOpenLinkEditor, handleDeleteLink, questionnaire.links, handleImageUpload, handleAddCaption, questionnaire.pageTitles, setQuestionnaire, canMoveUp, canMoveDown, id]);
+
+  if (missing) return <ErrorMessage message="Impossible d'ouvrir ce questionnaire. Il a peut-être été supprimé, ou il n'est pas à toi." />;
 
   return (
     <ModernCreatorWrapper>
-      <ModernTitle>
-        {id ? 'Modifier le questionnaire' : 'Créer un nouveau questionnaire'}
-      </ModernTitle>
+      <Head>
+        <h1>{id ? 'Modifier le questionnaire' : 'Nouveau questionnaire'}</h1>
+        <Modes role="group" aria-label="Affichage">
+          <button type="button" aria-pressed={!showPreview} onClick={() => setShowPreview(false)}>Écrire</button>
+          <button type="button" aria-pressed={showPreview} onClick={() => setShowPreview(true)}>Aperçu</button>
+        </Modes>
+      </Head>
 
-      <div style={{
-        display: 'flex',
-        flexDirection: 'row',
-        gap: '1.5rem'
-      }}>
-        {/* Section principale d'édition - 2/3 de la largeur */}
-        <div style={{ flex: '2', minWidth: '0' }}>
+      {!showPreview && (
           <ModernCreatorCard>
             <ModernTitleInput
               type="text"
               value={questionnaire.title}
               onChange={(e) => updateQuestionnaire('title', e.target.value)}
               placeholder="Titre du questionnaire"
+              aria-label="Titre du questionnaire"
             />
 
             {questionnaire.questions.map((question, index) =>
@@ -1342,26 +1086,17 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
             )}
 
             <CompactButtonGroup>
-              <CompactButton onClick={() => addQuestion()}>
-                <Plus size={14} />
-                Ajouter une question
-              </CompactButton>
-
-              <CompactSuccessButton onClick={handleSave}>
-                Sauvegarder le questionnaire
-              </CompactSuccessButton>
+              <CompactSuccessButton onClick={handleSave}>Enregistrer</CompactSuccessButton>
+              <AddButton onClick={() => addQuestion()} aria-label="Ajouter une question"><Plus className="short" /><span className="long">Ajouter une question</span><span className="short">Question</span></AddButton>
+              <Travel>
+                <CompactIconButton type="button" onClick={history.undo} disabled={!history.canUndo} aria-label="Annuler" title={`Annuler (${KEYS.undo})`}><Undo2 /></CompactIconButton>
+                <CompactIconButton type="button" onClick={history.redo} disabled={!history.canRedo} aria-label="Rétablir" title={`Rétablir (${KEYS.redo})`}><Redo2 /></CompactIconButton>
+              </Travel>
             </CompactButtonGroup>
           </ModernCreatorCard>
-        </div>
+      )}
 
-        {/* Section aperçu - 1/3 de la largeur, à droite */}
-        <div style={{ flex: '1', minWidth: '300px' }}>
-          <ModernPreviewSection>
-            <ModernPreviewTitle>
-              Aperçu du questionnaire
-            </ModernPreviewTitle>
-
-            <PreviewContainer>
+      {showPreview && (
               <QuestionnairePreview
                 questions={questionnaire.questions}
                 selectedOptions={questionnaire.selectedOptions}
@@ -1375,7 +1110,7 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                         prev.selectedOptions[questionId].filter(i => i !== optionIndex) :
                         [...(prev.selectedOptions[questionId] || []), optionIndex]
                     }
-                  }));
+                  }), undefined, { saved: true }); // un essai : pas de quoi retenir quelqu'un sur la page
                 }}
                 crTexts={questionnaire.crData?.crTexts || {}}
                 setCRTexts={(newCRTexts) => updateQuestionnaire('crData', {
@@ -1385,15 +1120,12 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
                 freeTexts={questionnaire.crData?.freeTexts || {}}
                 onFreeTextChange={handleFreeTextChange}
                 showCRFields={false}
-                questionnaireLinks={questionLinks}
+                questionnaireLinks={questionnaire.links}
                 questionnaireId={id}
                 questionnaire={questionnaire}
                 setQuestionnaire={setQuestionnaire}
               />
-            </PreviewContainer>
-          </ModernPreviewSection>
-        </div>
-      </div>
+      )}
 
       {/* Modales */}
       {showLinkEditor && (
@@ -1401,68 +1133,21 @@ setTimeout(() => navigate('/questionnaires'), 100);           return; // Sortir 
           onClose={() => setShowLinkEditor(false)}
           onSave={handleSaveLink}
           elementId={currentEditingElement.elementId}
-          questionnaireId={id}
+          questionnaireTitle={questionnaire.title}
           linkIndex={currentEditingElement.linkIndex}
           initialContent={
             currentEditingElement.linkIndex !== undefined
-              ? questionLinks[currentEditingElement.elementId]?.[currentEditingElement.linkIndex]?.content || ""
+              ? questionnaire.links[currentEditingElement.elementId]?.[currentEditingElement.linkIndex]?.content || ""
               : ""
           }
           initialTitle={
             currentEditingElement.linkIndex !== undefined
-              ? questionLinks[currentEditingElement.elementId]?.[currentEditingElement.linkIndex]?.title || ""
+              ? questionnaire.links[currentEditingElement.elementId]?.[currentEditingElement.linkIndex]?.title || ""
               : ""
           }
         />
       )}
 
-      {showDeleteConfirm && (
-        <div style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000
-        }}>
-          <div style={{
-            backgroundColor: 'white',
-            padding: '1.5rem',
-            borderRadius: '8px',
-            boxShadow: '0 10px 25px rgba(0, 0, 0, 0.1)',
-            maxWidth: '400px',
-            width: '90%'
-          }}>
-            <div style={{ display: 'flex', alignItems: 'center', marginBottom: '1rem' }}>
-              <AlertTriangle size={20} style={{ color: '#f59e0b', marginRight: '0.5rem' }} />
-              <h3 style={{ margin: 0, color: '#374151', fontSize: '1.1rem' }}>Confirmer la suppression</h3>
-            </div>
-
-            <p style={{ marginBottom: '1.5rem', color: '#6b7280', fontSize: '0.9rem' }}>
-              Êtes-vous sûr de vouloir supprimer ce lien ? Cette action est irréversible.
-            </p>
-
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
-              <CompactSecondaryButton
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setLinkToDelete(null);
-                }}
-              >
-                Annuler
-              </CompactSecondaryButton>
-
-              <CompactDangerButton onClick={handleDeleteLinkConfirm}>
-                Supprimer
-              </CompactDangerButton>
-            </div>
-          </div>
-        </div>
-      )}
     </ModernCreatorWrapper>
   );
 };

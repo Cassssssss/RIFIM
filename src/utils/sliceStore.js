@@ -26,7 +26,6 @@ const download = (caseId) => async (folder, url, asImage) => {
   const kind = usesDensity(url) && !asImage ? 'density' : 'image';
   const file = url.slice(url.lastIndexOf('/') + 1);
   const { data } = await axios.get(`/cases/${caseId}/pixels`, { params: { folder, file, kind }, responseType: 'arraybuffer' });
-  // axiosConfig transforme les 404 en réponse vide : on la détecte ici.
   if (!(data instanceof ArrayBuffer)) throw new Error('Coupe introuvable');
   return kind === 'density' ? decodeDensity(data) : decodeImage(data);
 };

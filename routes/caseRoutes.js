@@ -2,15 +2,25 @@ const express = require('express');
 const router = express.Router();
 const Case = require('../models/Case');
 const CaseRating = require('../models/CaseRating'); // NOUVEAU : Import du modèle de notation
+const CaseAttempt = require('../models/CaseAttempt');
+const numberCases = require('../services/caseNumbers');
 const authMiddleware = require('../middleware/authMiddleware');
-const multer = require('multer');
+const asText = require('../middleware/asText');
+const uploadOf = require('../middleware/upload');
 const path = require('path');
 const { randomUUID } = require('crypto');
-const fs = require('fs');
+const { Types } = require('mongoose');
 const s3 = require('../src/utils/spacesConfig');
 
 // Configuration de Multer pour l'upload de fichiers
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = uploadOf({ megabytes: 60, except: ['densities'] });
+
+// Ce qu'une personne peut écrire elle-même dans son cas. Les images passent par leurs propres routes :
+// sinon un cas pourrait désigner celles de quelqu'un d'autre, et les lire ou les effacer.
+const writable = (body) => Object.fromEntries(
+  ['title', 'difficulty', 'answer', 'clinicalInfo', 'tags', 'public', 'sheet']
+    .filter((key) => body?.[key] !== undefined).map((key) => [key, body[key]])
+);
 
 // Appliquer le middleware d'authentification à toutes les routes
 router.use(authMiddleware);
@@ -66,6 +76,26 @@ const deleteUnreferencedFiles = async (urls) => {
   }
 };
 
+// Tous les cas d'une liste d'un coup, sans leurs images ni leur fiche : la recherche et les filtres portent
+// alors sur l'ensemble, pas seulement sur la page affichée.
+const lightList = async (query, userId, { withAnswers }) => {
+  await numberCases();
+  const cases = await Case.aggregate([
+    { $match: query },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $project: {
+      number: 1, title: 1, user: 1, difficulty: 1, tags: 1, public: 1, mainImage: 1, folderMainImages: 1,
+      folders: { $slice: [{ $ifNull: ['$folders', []] }, 1] }, views: 1, copies: 1, averageRating: 1, ratingsCount: 1, createdAt: 1, updatedAt: 1,
+      ...(withAnswers && { answer: 1, clinicalInfo: 1, hasSheet: { $gt: [{ $strLenBytes: { $ifNull: ['$sheet', ''] } }, 0] } }),
+    } },
+  ]);
+  const attempts = await CaseAttempt.find({ user: userId }, 'case result').lean();
+  const results = new Map(attempts.map((attempt) => [String(attempt.case), attempt.result]));
+  return cases.map((item) => ({ ...item, attempt: results.get(String(item._id)) || null }));
+};
+
+const everything = (cases) => ({ cases, currentPage: 1, totalPages: 1, totalCases: cases.length });
+
 // ==================== ROUTES SPÉCIFIQUES EN PREMIER ====================
 // Ces routes doivent être AVANT /:id pour éviter les conflits
 
@@ -73,12 +103,17 @@ const deleteUnreferencedFiles = async (urls) => {
 router.get('/my', async (req, res) => {
   console.log("Route /my appelée pour récupérer les cas de l'utilisateur:", req.userId);
   try {
+    if (req.query.light) {
+      return res.json(everything(await lightList({ user: new Types.ObjectId(req.userId) }, req.userId, { withAnswers: true })));
+    }
+    await numberCases();
+
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 12;
     const skip = (page - 1) * limit;
 
     // Paramètres de recherche et filtrage
-    const searchTerm = req.query.search || '';
+    const searchTerm = asText(req.query.search);
     const modality = req.query.modality ? req.query.modality.split(',') : [];
     const specialty = req.query.specialty ? req.query.specialty.split(',') : [];
     const location = req.query.location ? req.query.location.split(',') : [];
@@ -133,16 +168,18 @@ router.get('/public', async (req, res) => {
     const limit = parseInt(req.query.limit) || 12;
     const skip = (page - 1) * limit;
 
-    // Récupérer les cas publics avec pagination
-    const cases = await Case.find({ public: true })
-      .populate('user', 'username')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    // Récupérer les cas publics avec pagination, ou tous d'un coup dans leur version légère
+    const cases = req.query.light
+      ? await Case.populate(await lightList({ public: true }, req.userId, { withAnswers: false }), { path: 'user', select: 'username' })
+      : await Case.find({ public: true })
+        .populate('user', 'username')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean();
 
     const totalCases = await Case.countDocuments({ public: true });
-    const totalPages = Math.ceil(totalCases / limit);
+    const totalPages = req.query.light ? 1 : Math.ceil(totalCases / limit);
 
     // Si l'utilisateur est connecté, récupérer ses notes
     let userRatings = {};
@@ -208,7 +245,7 @@ router.post('/:id/rate', async (req, res) => {
 
     // Empêcher l'auto-notation
     if (caseDoc.user.toString() === userId) {
-      return res.status(403).json({ message: 'Vous ne pouvez pas noter votre propre cas' });
+      return res.status(403).json({ message: 'Tu ne peux pas noter ton propre cas' });
     }
 
     // Vérifier si l'utilisateur a déjà noté ce cas
@@ -322,6 +359,7 @@ router.post('/:id/copy', async (req, res) => {
     const newCase = new Case({
       ...originalCase.toObject(),
       _id: undefined,
+      number: undefined, // la copie reçoit son propre numéro
       title: `${originalCase.title} (copie)`,
       user: userId,
       public: false, // La copie est privée par défaut
@@ -332,6 +370,7 @@ router.post('/:id/copy', async (req, res) => {
     });
 
     await newCase.save();
+    await numberCases({ fresh: true });
 
     // Incrémenter le compteur de copies du cas original
     await Case.findByIdAndUpdate(caseId, {
@@ -346,6 +385,34 @@ router.post('/:id/copy', async (req, res) => {
   } catch (error) {
     console.error('Erreur lors de la copie du cas:', error);
     res.status(500).json({ message: 'Erreur serveur lors de la copie' });
+  }
+});
+
+// PUT /:id/attempt - « Trouvé » ou « à revoir », avec ce que la personne avait répondu. Sans résultat, on efface.
+router.put('/:id/attempt', async (req, res) => {
+  try {
+    const { answer, result } = req.body || {};
+    if (result !== null && !['found', 'review'].includes(result)) {
+      return res.status(400).json({ message: 'Résultat inconnu' });
+    }
+    const readable = await Case.exists({ _id: req.params.id, $or: [{ user: req.userId }, { public: true }] });
+    if (!readable) {
+      return res.status(404).json({ message: 'Cas non trouvé' });
+    }
+    const mine = { user: req.userId, case: req.params.id };
+    if (!result) {
+      await CaseAttempt.deleteOne(mine);
+      return res.json({ attempt: null });
+    }
+    const attempt = await CaseAttempt.findOneAndUpdate(
+      mine,
+      { $set: { result, answer: typeof answer === 'string' ? answer.slice(0, 2000) : '' } },
+      { new: true, upsert: true, runValidators: true }
+    ).lean();
+    res.json({ attempt: { result: attempt.result, answer: attempt.answer, updatedAt: attempt.updatedAt } });
+  } catch (error) {
+    console.error('Erreur lors de l\'enregistrement du résultat:', error);
+    res.status(error.name === 'CastError' ? 404 : 500).json({ message: 'Le résultat n\'a pas pu être enregistré.' });
   }
 });
 
@@ -714,7 +781,7 @@ router.delete('/:id/folders/:folder', async (req, res) => {
     res.json(caseDoc);
   } catch (error) {
     console.error('Erreur lors de la suppression du dossier:', error);
-    res.status(500).json({ message: 'Erreur serveur lors de la suppression du dossier', error: error.message });
+    res.status(500).json({ message: 'Erreur serveur lors de la suppression du dossier' });
   }
 });
 
@@ -726,6 +793,13 @@ router.patch('/:id/reorder-images', async (req, res) => {
 
     if (!caseDoc) {
       return res.status(404).json({ message: 'Cas non trouvé' });
+    }
+
+    // Les mêmes images dans un autre ordre, rien d'autre.
+    const current = Array.isArray(caseDoc.images?.[folder]) ? caseDoc.images[folder] : [];
+    const sorted = (list) => JSON.stringify([...list].sort());
+    if (!Array.isArray(images) || sorted(images) !== sorted(current)) {
+      return res.status(409).json({ message: 'Les images de cette série ont changé. Recharge la page.' });
     }
 
     caseDoc.images[folder] = images;
@@ -777,7 +851,7 @@ router.post('/:id/sheet-images', upload.single('file'), async (req, res) => {
 router.get('/:id/sheet', async (req, res) => {
   console.log('Tentative de récupération de la fiche:', req.params.id);
   try {
-    const caseDoc = await Case.findOne({ _id: req.params.id, user: req.userId });
+    const caseDoc = await Case.findOne({ _id: req.params.id, $or: [{ user: req.userId }, { public: true }] });
     if (!caseDoc) {
       console.log('Cas non trouvé pour la récupération de la fiche:', req.params.id);
       return res.status(404).json({ message: 'Cas non trouvé' });
@@ -841,9 +915,8 @@ router.get('/', async (req, res) => {
 
 // POST nouveau cas
 router.post('/', async (req, res) => {
-  console.log('Tentative de création d\'un nouveau cas:', req.body);
   const newCase = new Case({
-    ...req.body,
+    ...writable(req.body),
     user: req.userId,
     averageRating: 0,
     ratingsCount: 0,
@@ -852,9 +925,9 @@ router.post('/', async (req, res) => {
   });
 
   try {
-    const savedCase = await newCase.save();
-    console.log('Nouveau cas créé avec succès:', savedCase);
-    res.status(201).json(savedCase);
+    await newCase.save();
+    await numberCases({ fresh: true });
+    res.status(201).json(await Case.findById(newCase._id));
   } catch (error) {
     console.error('Erreur lors de la création du cas:', error);
     res.status(400).json({ message: error.message });
@@ -864,6 +937,7 @@ router.post('/', async (req, res) => {
 // GET cas spécifique par ID - CETTE ROUTE DOIT ÊTRE À LA FIN
 router.get('/:id', async (req, res) => {
   try {
+    await numberCases();
     const caseDoc = await Case.findById(req.params.id);
     
     if (!caseDoc) {
@@ -899,6 +973,10 @@ router.get('/:id', async (req, res) => {
       caseObject.userRating = userRating ? userRating.rating : null;
     }
 
+    const attempt = await CaseAttempt.findOne({ case: req.params.id, user: req.userId }, 'result answer updatedAt -_id').lean();
+    caseObject.attempt = attempt || null;
+    caseObject.isMine = caseDoc.user.toString() === req.userId;
+
     res.json(caseObject);
   } catch (error) {
     console.error('Erreur lors de la récupération du cas:', error);
@@ -908,11 +986,10 @@ router.get('/:id', async (req, res) => {
 
 // PATCH mise à jour d'un cas - APRÈS /:id GET
 router.patch('/:id', async (req, res) => {
-  console.log('Tentative de mise à jour du cas:', req.params.id, req.body);
   try {
     const updatedCase = await Case.findOneAndUpdate(
       { _id: req.params.id, user: req.userId },
-      req.body,
+      { $set: writable(req.body) },
       { new: true, runValidators: true }
     );
 
@@ -920,7 +997,6 @@ router.patch('/:id', async (req, res) => {
       return res.status(404).json({ message: 'Cas non trouvé' });
     }
 
-    console.log('Cas mis à jour avec succès:', updatedCase);
     res.json(updatedCase);
   } catch (error) {
     console.error('Erreur lors de la mise à jour du cas:', error);
@@ -938,8 +1014,9 @@ router.delete('/:id', async (req, res) => {
       return res.status(404).json({ message: 'Cas non trouvé' });
     }
 
-    // Supprimer aussi toutes les notes associées à ce cas
+    // Supprimer aussi toutes les notes et tous les résultats associés à ce cas
     await CaseRating.deleteMany({ case: req.params.id });
+    await CaseAttempt.deleteMany({ case: req.params.id });
 
     // Suppression des images de DigitalOcean Spaces
     await deleteUnreferencedFiles(referencedUrls(deletedCase.toObject()));
@@ -948,7 +1025,7 @@ router.delete('/:id', async (req, res) => {
     res.json({ message: 'Cas et images associées supprimés avec succès' });
   } catch (error) {
     console.error('Erreur lors de la suppression du cas:', error);
-    res.status(500).json({ message: 'Erreur serveur lors de la suppression du cas', error: error.message });
+    res.status(500).json({ message: 'Erreur serveur lors de la suppression du cas' });
   }
 });
 

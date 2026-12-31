@@ -7,9 +7,11 @@ import { nativeCssSize } from '../utils/nativeSize';
 import { accumulateSlices } from '../utils/viewerSensitivity';
 import { isShortcut, PLANE_KEYS } from '../utils/keyboard';
 import { kindOf } from '../utils/marks';
+import useDoubleClick from '../utils/useDoubleClick';
 import { axisLength, buildVolume, MIN_SLICES, samplePlane, sliceGaps, toIndex, toOutput } from '../utils/volume';
 import WindowControls from './WindowControls';
 import MarksLayer from './MarksLayer';
+import { endGesture, flashGesture, startGesture } from './ViewerCursors';
 import styles from './RadiologyViewer.module.css';
 
 const COLORS = { axial: '#f87171', coronal: '#4ade80', sagittal: '#60a5fa' };
@@ -24,7 +26,7 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
   const canvasRef = useRef(null);
   const panelRef = useRef(null);
   const drag = useRef(null);
-  const busy = useRef([false, false]); // les deux derniers clics gauches ont-ils servi à glisser ou à mesurer ?
+  const doubleClick = useDoubleClick(onDoubleClick, Boolean(annotations.tool));
   const remainder = useRef(0);
   const [hovered, setHovered] = useState(''); // axes des repères sous la souris : '', 'h', 'v' ou 'hv'
   const width = axisLength(volume, plane.h.axis);
@@ -57,9 +59,11 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
       event.preventDefault();
       if (event.ctrlKey || event.metaKey) {
         onView(plane.key, previous => ({ ...previous, scale: Math.max(0.1, Math.min(5, previous.scale * Math.exp(-event.deltaY * 0.001 * sensitivity.zoom))) }));
+        flashGesture('zoom');
         return;
       }
       scrollBy(event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 400 : 1), 40);
+      flashGesture('scroll');
     };
     // React pose la molette en passif : il faut un écouteur natif pour bloquer le défilement de la page.
     panel.addEventListener('wheel', onWheel, { passive: false });
@@ -95,6 +99,12 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
     ))));
   };
 
+  const release = () => {
+    drag.current = null;
+    endGesture();
+  };
+  useEffect(() => endGesture, []); // MPR fermé en plein geste
+
   const onPointerDown = (event) => {
     if (event.button !== 0 && event.button !== 2) return;
     event.preventDefault();
@@ -111,11 +121,12 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
       y: event.clientY
     };
     setHovered(lines);
+    if (!lines) startGesture(drag.current.mode); // un repère garde les flèches de son propre sens
   };
 
   const onPointerMove = (event) => {
     // Un clic relâché hors de la page n'est pas toujours signalé : sans bouton enfoncé, le geste est fini.
-    if (!event.buttons) drag.current = null;
+    if (!event.buttons && drag.current) release();
     if (!drag.current) {
       setHovered(event.target.closest('button, select, [data-mark]') ? '' : linesUnder(event));
       return;
@@ -124,9 +135,9 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
     const deltaX = event.clientX - x;
     const deltaY = event.clientY - y;
     drag.current = { ...drag.current, x: event.clientX, y: event.clientY };
-    if (Math.hypot(event.clientX - startX, event.clientY - startY) > CLICK_DISTANCE) busy.current[1] = true;
+    if (Math.hypot(event.clientX - startX, event.clientY - startY) > CLICK_DISTANCE) drag.current.moved = true;
     if (mode === 'lines') {
-      if (busy.current[1]) moveLines(event, offsets); // une main qui tremble en cliquant ne décale pas le repère
+      if (drag.current.moved) moveLines(event, offsets); // une main qui tremble en cliquant ne décale pas le repère
     }
     else if (mode === 'scroll') scrollBy(deltaY, DRAG_PER_SLICE);
     else if (mode === 'pan') onView(plane.key, previous => ({ ...previous, x: previous.x + deltaX * sensitivity.pan, y: previous.y + deltaY * sensitivity.pan }));
@@ -134,7 +145,6 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
     else onWindow(deltaX, -deltaY);
   };
 
-  const release = () => { drag.current = null; };
   const isAcquired = plane.fixed === 2;
   const number = isAcquired ? volume.numbers[index] : index + 1;
   const grabbable = showLines ? hovered : '';
@@ -171,17 +181,12 @@ function Plane({ volume, plane, position, window, view, showLines, negative, sen
       className={`${styles.viewer} ${styles.mprPlane} ${className}`}
       data-mpr-plane={plane.key}
       style={{ cursor: { h: 'ew-resize', v: 'ns-resize', hv: 'move' }[grabbable] }}
-      onPointerDownCapture={(event) => { if (event.button === 0) busy.current = [busy.current[1], Boolean(annotations.tool)]; }}
+      {...doubleClick(plane.key)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={release}
       onPointerCancel={release}
       onPointerLeave={() => setHovered('')}
-      onDoubleClick={(event) => {
-        // Ni deux glissements rapides pour défiler, ni le clic qui finit une mesure ne font un double-clic.
-        if (event.shiftKey || busy.current.includes(true) || event.target.closest('button, select, input')) return;
-        onDoubleClick(plane.key);
-      }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <div
@@ -388,7 +393,7 @@ export default function MprViewer({
       type="button"
       className={styles.mprHandle}
       aria-label={`Mettre « ${planeOf(key).label} » dans la grande vue`}
-      title="Glisse vers la grande vue"
+      title="Glisser vers la grande vue"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.stopPropagation();

@@ -1,22 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
 import styled from 'styled-components';
+import { control, dangerControl, field } from './shared/designSystem';
 
 const EditorContainer = styled.div`
- position: relative;
- margin: 20px 0;
- border: 1px solid #ddd;
- border-radius: 8px;
- padding: 10px;
- user-select: none;
- -webkit-user-select: none;
- -moz-user-select: none;
- -ms-user-select: none;
+  position: relative;
+  margin: 1rem 0;
+  user-select: none;
+  -webkit-user-select: none;
 `;
 
 const ImageContainer = styled.div`
   position: relative;
   width: 100%;
   overflow: hidden;
+  border-radius: ${({ theme }) => theme.radii.lg};
   
   img, svg {
     width: 100%;
@@ -45,24 +42,20 @@ const DrawingModeSelect = styled.div`
 `;
 
 const Button = styled.button`
- padding: 5px 10px;
- margin-right: 10px;
- background-color: ${props => props.active ? props.theme.primary : '#f8f9fa'};
- color: ${props => props.active ? 'white' : props.theme.text};
- border: 1px solid #ddd;
- border-radius: 4px;
- cursor: pointer;
-
- &:hover {
-   background-color: ${props => props.active ? '#0056b3' : '#e9ecef'};
- }
+  ${control}
+  margin-right: 0.5rem;
+  ${({ active, theme }) => active && `&&, &&:hover { background: ${theme.selected}; color: ${theme.primary}; font-weight: 600; }`}
 `;
 
 const AreaForm = styled.div`
- margin-top: 10px;
- padding: 10px;
- background: #f8f9fa;
- border-radius: 4px;
+  margin-top: 1rem;
+  max-width: 30rem;
+  label { display: block; margin-bottom: 0.35rem; font-weight: 550; }
+  input, select { ${field} }
+`;
+
+const DeleteButton = styled.button.attrs({ type: 'button' })`
+  ${dangerControl}
 `;
 
 const ImageMapEditor = ({ image, areas = [], onAreasChange }) => {
@@ -347,7 +340,7 @@ const ImageMapEditor = ({ image, areas = [], onAreasChange }) => {
 {selectedArea !== null && (
   <AreaForm>
     <div className="mb-3">
-      <label className="block text-sm font-medium text-gray-700">
+      <label>
         Description de la zone {selectedArea + 1}
       </label>
       <input
@@ -362,11 +355,10 @@ const ImageMapEditor = ({ image, areas = [], onAreasChange }) => {
           };
           onAreasChange(updatedAreas);
         }}
-        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
       />
     </div>
     <div className="mb-3">
-      <label className="block text-sm font-medium text-gray-700">
+      <label>
         Couleur de la zone
       </label>
       <select
@@ -380,7 +372,6 @@ const ImageMapEditor = ({ image, areas = [], onAreasChange }) => {
           };
           onAreasChange(updatedAreas);
         }}
-        className="mt-1 block w-full rounded-md border-gray-300 shadow-sm"
       >
         <option value="blue">Bleu</option>
         <option value="red">Rouge</option>
@@ -388,17 +379,16 @@ const ImageMapEditor = ({ image, areas = [], onAreasChange }) => {
         <option value="yellow">Jaune</option>
       </select>
     </div>
-    <button
+    <DeleteButton
       onClick={(e) => {
         e.stopPropagation();
         const updatedAreas = areas.filter((_, i) => i !== selectedArea);
         onAreasChange(updatedAreas);
         setSelectedArea(null);
       }}
-      className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
     >
       Supprimer la zone
-    </button>
+    </DeleteButton>
   </AreaForm>
 )}
    </EditorContainer>

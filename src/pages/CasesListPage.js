@@ -1,294 +1,90 @@
-import DifficultyRating from '../components/shared/DifficultyRating';
-// CasesListPage.js - VERSION AVEC UNIFIED FILTER SYSTEM ROBUSTE ET ICÔNES CERVEAUX
-import React, { useState, useEffect, useCallback } from 'react';
+// « Mes cas » : la planche personnelle. Les diagnostics sont masqués au départ,
+// pour pouvoir se tester.
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import styled from 'styled-components';
+import { Pencil } from 'lucide-react';
 import axios from '../utils/axiosConfig';
+import { LISTS, caseName } from '../utils/caseList';
+import LoadingSpinner from '../components/LoadingSpinner';
+import CaseEditor from '../components/CaseEditor';
+import CaseFilters, { useCaseFilters } from '../components/CaseFilters';
+import { CaseTile, Sheet } from '../components/CaseSheet';
+import { ActionLink, ListHead, Notice, Page, Pager, QuietButton, SearchField, plural } from '../components/shared/Page';
+import { iconControl } from '../components/shared/designSystem';
 
-// Import du nouveau système de filtres unifié
-import UnifiedFilterSystem from '../components/shared/UnifiedFilterSystem';
+const HERE = '/cases-list';
 
-// Import des composants partagés unifiés
-import {
-  UnifiedPageContainer,
-  PageHeader,
-  UnifiedPageTitle,
-  PageSubtitle,
-  SearchAndFiltersSection,
-  ViewOptions,
-  UnifiedSearchInput,
-  UnifiedCasesList,
-  UnifiedCaseCard,
-  UnifiedCaseImage,
-  UnifiedCaseContent,
-  UnifiedCaseTitle,
-  UnifiedTagsContainer,
-  UnifiedTag,
-  UnifiedPaginationContainer,
-  UnifiedPaginationButton,
-  UnifiedPaginationInfo,
-  UnifiedEmptyState,
-  UnifiedLoadingMessage,
-  UnifiedErrorMessage
-} from '../components/shared/SharedCasesComponents';
-
-// ==================== COMPOSANT CARTE CAS ====================
-
-function CaseCardComponent({ cas, showSpoilers }) {
-  const getImageSrc = (cas) => {
-    if (cas.mainImage) return cas.mainImage;
-    if (cas.folders && cas.folders[0] && cas.folderMainImages && cas.folderMainImages[cas.folders[0]]) {
-      return cas.folderMainImages[cas.folders[0]];
-    }
-    return '/images/case-placeholder.svg';
-  };
-
-  return (
-    <UnifiedCaseCard to={`/radiology-viewer/${cas._id}`}>
-      <UnifiedCaseImage 
-        src={getImageSrc(cas)}
-        alt={cas.title || 'Cas médical'}
-        loading="lazy"
-        onError={(e) => {
-          e.target.src = '/images/case-placeholder.svg';
-        }}
-      />
-      <UnifiedCaseContent>
-        <UnifiedCaseTitle>
-          {showSpoilers ? (cas.answer || cas.title || 'Cas sans titre') : '?'}
-        </UnifiedCaseTitle>
-        
-        <DifficultyRating value={cas.difficulty || 0} />
-        
-        {cas.tags && cas.tags.length > 0 && (
-          <UnifiedTagsContainer>
-            {cas.tags.map((tag, index) => (
-              <UnifiedTag key={index}>{tag}</UnifiedTag>
-            ))}
-          </UnifiedTagsContainer>
-        )}
-      </UnifiedCaseContent>
-    </UnifiedCaseCard>
-  );
-}
-
-// ==================== COMPOSANT PRINCIPAL ====================
+const Edit = styled(QuietButton)`
+  ${iconControl}
+  margin: -0.35rem -0.35rem -0.35rem auto;
+  svg { width: 16px; height: 16px; }
+`;
 
 function CasesListPage() {
-  // États
   const [cases, setCases] = useState([]);
-  const [filteredCases, setFilteredCases] = useState([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
-  const [itemsPerPage, setItemsPerPage] = useState(24);
-  const [columns, setColumns] = useState(4);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [difficultyFilter, setDifficultyFilter] = useState([1, 2, 3, 4, 5]);
-  const [tagFilter, setTagFilter] = useState([]);
-  const [allTags, setAllTags] = useState([]);
-  const [showSpoilers, setShowSpoilers] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState('');
+  const [params, setParams] = useSearchParams();
+  const state = useCaseFilters(cases, HERE);
 
-  // Récupération des cas
-  const fetchCases = useCallback(async (page = 1) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get(`/cases/my?page=${page}&limit=${itemsPerPage}`);
-      
-      if (response.data && Array.isArray(response.data.cases)) {
-        setCases(response.data.cases);
-        setCurrentPage(response.data.currentPage || page);
-        setTotalPages(response.data.totalPages || 1);
-        
-        // Extraction des tags uniques
-        const uniqueTags = [...new Set(
-          response.data.cases
-            .filter(cas => cas.tags && Array.isArray(cas.tags))
-            .flatMap(cas => cas.tags)
-        )];
-        setAllTags(uniqueTags);
-      } else {
-        setCases([]);
-        setTotalPages(1);
-        setAllTags([]);
-      }
-    } catch (error) {
-      console.error('Erreur lors du chargement des cas:', error);
-      setError('Erreur lors du chargement des cas. Veuillez réessayer.');
-      setCases([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [itemsPerPage]);
-
-  // Effet initial
   useEffect(() => {
-    fetchCases(currentPage);
-  }, [fetchCases, currentPage]);
+    let current = true;
+    axios.get(LISTS[HERE].url)
+      .then(({ data }) => { if (current) setCases(Array.isArray(data?.cases) ? data.cases : []); })
+      .catch((err) => {
+        console.error('Erreur lors du chargement des cas:', err);
+        if (current) setError('Impossible de charger tes cas. Recharge la page pour réessayer.');
+      })
+      .finally(() => { if (current) setIsLoading(false); });
+    return () => { current = false; };
+  }, []);
 
-  // Filtrage des cas
-  useEffect(() => {
-    let filtered = cases;
+  // L'adresse dit quel cas est en cours de modification : le viewer peut ainsi y envoyer directement.
+  const edited = cases.find((cas) => cas._id === params.get('modifier'));
+  const edit = (id) => setParams(id ? { modifier: id } : {}, { replace: true });
 
-    // Filtre par terme de recherche
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(cas => 
-        (cas.title && cas.title.toLowerCase().includes(term)) ||
-        (cas.tags && cas.tags.some(tag => tag.toLowerCase().includes(term)))
-      );
-    }
-
-    // Filtre par difficulté
-    if (difficultyFilter.length > 0) {
-      filtered = filtered.filter(cas => 
-        difficultyFilter.includes(cas.difficulty || 1)
-      );
-    }
-
-    // Filtre par tags
-    if (tagFilter.length > 0) {
-      filtered = filtered.filter(cas =>
-        cas.tags && cas.tags.some(tag => tagFilter.includes(tag))
-      );
-    }
-
-    setFilteredCases(filtered);
-  }, [cases, searchTerm, difficultyFilter, tagFilter]);
-
-  // Gestionnaires d'événements
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages) {
-      setCurrentPage(newPage);
-      fetchCases(newPage);
-    }
-  };
-
-
-  // Configuration des filtres pour UnifiedFilterSystem
-  const filtersConfig = [
-    {
-      key: 'difficulty',
-      title: 'Difficulté',
-      icon: '🧠',
-      options: ['1 cerveau', '2 cerveaux', '3 cerveaux', '4 cerveaux', '5 cerveaux'],
-      selectedValues: difficultyFilter.map(d => `${d} cerveau${d > 1 ? 'x' : ''}`),
-      onChange: (selectedLabels) => {
-        const difficulties = selectedLabels.map(label => {
-          const match = label.match(/(\d+)/);
-          return match ? parseInt(match[1]) : 1;
-        });
-        setDifficultyFilter(difficulties);
-      }
-    }
-  ];
-
-  // Ajouter le filtre tags seulement s'il y a des tags disponibles
-  if (allTags.length > 0) {
-    filtersConfig.push({
-      key: 'tags',
-      title: 'Tags',
-      icon: '🏷️',
-      options: allTags,
-      selectedValues: tagFilter,
-      onChange: setTagFilter
-    });
-  }
-
-  // Rendu du composant
   return (
-    <UnifiedPageContainer>
-      <PageHeader>
-        <UnifiedPageTitle>Mes cas cliniques</UnifiedPageTitle>
-        <PageSubtitle>
-          Gérez et consultez vos cas cliniques personnels
-        </PageSubtitle>
-      </PageHeader>
+    <Page>
+      <ListHead
+        title="Mes cas"
+        search={<SearchField label="Rechercher un cas" value={state.search} onChange={state.setSearch} />}
+        action={<ActionLink to="/cases">Importer un cas</ActionLink>}
+        filters={<CaseFilters state={state} />}
+        count={!isLoading && !error && plural(state.filtered.length, 'cas', 'cas')}
+      />
 
-      {/* Barre d'outils : tout sur une ligne, aligné à gauche. Les options de
-          vue (colonnes) sont repoussées à droite, loin des filtres. */}
-      <SearchAndFiltersSection>
-        <UnifiedSearchInput
-          type="text"
-          placeholder="Rechercher dans vos cas (titre, tags...)"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-
-        <UnifiedFilterSystem
-          filters={filtersConfig}
-          showSpoilerButton={true}
-          spoilerState={showSpoilers}
-          onSpoilerToggle={() => setShowSpoilers(!showSpoilers)}
-          spoilerLabels={{ show: 'Voir titres', hide: 'Masquer titres' }}
-        />
-
-        <ViewOptions>
-          <label htmlFor="columns">Colonnes :</label>
-          <select id="columns" value={columns} onChange={(e) => setColumns(Number(e.target.value))}>
-            {[2, 3, 4, 5, 6].map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </ViewOptions>
-      </SearchAndFiltersSection>
-
-      {/* Contenu principal */}
-      {isLoading ? (
-        <UnifiedLoadingMessage>
-          Chargement de vos cas...
-        </UnifiedLoadingMessage>
-      ) : error ? (
-        <UnifiedErrorMessage>
-          {error}
-        </UnifiedErrorMessage>
-      ) : filteredCases.length === 0 ? (
-        <UnifiedEmptyState>
-          <h3>Aucun cas trouvé</h3>
-          <p>
-            {cases.length === 0 
-              ? "Vous n'avez pas encore créé de cas. Commencez par créer votre premier cas !" 
-              : "Aucun cas ne correspond à vos critères de recherche. Essayez de modifier vos filtres."
-            }
-          </p>
-        </UnifiedEmptyState>
+      {isLoading ? <LoadingSpinner /> : error ? <Notice error>{error}</Notice> : state.filtered.length === 0 ? (
+        <Notice title="Aucun cas">
+          {state.isFiltering
+            ? 'Aucun cas ne correspond. Retire un filtre ou raccourcis la recherche.'
+            : "Tu n'as pas encore de cas. Importe une première série d'images pour commencer."}
+        </Notice>
       ) : (
         <>
-          <UnifiedCasesList $columns={columns}>
-            {filteredCases.map((cas) => (
-              <CaseCardComponent
-                key={cas._id} 
-                cas={cas} 
-                showSpoilers={showSpoilers}
+          <Sheet $size={state.size}>
+            {state.shown.map((cas) => (
+              <CaseTile
+                key={cas._id}
+                cas={cas}
+                title={state.titleOf(cas)}
+                action={<Edit aria-label={`Modifier : ${caseName(cas)}`} title="Modifier" onClick={() => edit(cas._id)}><Pencil /></Edit>}
               />
             ))}
-          </UnifiedCasesList>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <UnifiedPaginationContainer>
-              <UnifiedPaginationButton 
-                onClick={() => handlePageChange(currentPage - 1)} 
-                disabled={currentPage === 1}
-              >
-                ← Précédent
-              </UnifiedPaginationButton>
-              
-              <UnifiedPaginationInfo>
-                Page {currentPage} sur {totalPages} • {filteredCases.length} cas
-              </UnifiedPaginationInfo>
-              
-              <UnifiedPaginationButton 
-                onClick={() => handlePageChange(currentPage + 1)} 
-                disabled={currentPage === totalPages}
-              >
-                Suivant →
-              </UnifiedPaginationButton>
-            </UnifiedPaginationContainer>
-          )}
+          </Sheet>
+          <Pager page={state.page} total={state.totalPages} onChange={state.setPage} />
         </>
       )}
-    </UnifiedPageContainer>
+
+      {edited && (
+        <CaseEditor
+          key={edited._id}
+          cas={edited}
+          onClose={() => edit(null)}
+          onSaved={(changes) => { setCases((list) => list.map((c) => (c._id === edited._id ? { ...c, ...changes } : c))); edit(null); }}
+        />
+      )}
+    </Page>
   );
 }
 

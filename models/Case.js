@@ -8,6 +8,8 @@ const caseSchema = new mongoose.Schema({
     trim: true,
     maxlength: 200
   },
+  // « Cas 12 » : donné par le serveur, une fois pour toutes (voir services/caseNumbers.js)
+  number: { type: Number },
   user: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -133,6 +135,7 @@ const caseSchema = new mongoose.Schema({
 });
 
 // Index pour optimiser les requêtes
+caseSchema.index({ number: 1 }, { unique: true, sparse: true });
 caseSchema.index({ user: 1 });
 caseSchema.index({ public: 1 });
 caseSchema.index({ tags: 1 });

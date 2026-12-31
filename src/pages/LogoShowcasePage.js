@@ -131,7 +131,7 @@ const LogoShowcasePage = () => {
 
   return (
     <PageContainer>
-      <Title>Choisissez votre logo préféré</Title>
+      <Title>Choisis ton logo préféré</Title>
       <Subtitle>50 logos professionnels épurés • Style tech moderne • #1, #16, #17, #36 gardés</Subtitle>
       <ShowcaseContainer>
         {logos.map(({ component: LogoComponent, name, number }) => (

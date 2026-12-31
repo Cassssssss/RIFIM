@@ -3,6 +3,7 @@ const router = express.Router();
 const Protocol = require('../models/Protocol');
 const ProtocolRating = require('../models/ProtocolRating'); // Import du modèle de notation
 const authMiddleware = require('../middleware/authMiddleware');
+const asText = require('../middleware/asText');
 const mongoose = require('mongoose');
 
 // NOUVEAU : Middleware d'authentification optionnel
@@ -27,6 +28,14 @@ const optionalAuthMiddleware = (req, res, next) => {
   }
 };
 
+// Ce qu'une personne peut écrire dans son protocole : ni son propriétaire, ni ses notes, ni ses compteurs.
+const WRITABLE = [
+  'title', 'imagingType', 'anatomicalRegion', 'indication', 'description', 'sequences', 'versions', 'defaultVersion', 'acquisitionParameters',
+  'contraindications', 'advantages', 'limitations', 'estimatedDuration', 'estimatedCost', 'references', 'public', 'tags',
+  'complexity', 'status', 'version',
+];
+const writable = (body) => Object.fromEntries(WRITABLE.filter((key) => body?.[key] !== undefined).map((key) => [key, body[key]]));
+
 // IMPORTANT: Les routes spécifiques DOIVENT être avant les routes avec paramètres
 
 // Route pour récupérer les protocoles de l'utilisateur connecté
@@ -34,7 +43,7 @@ router.get('/my', authMiddleware, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const search = req.query.search || '';
+    const search = asText(req.query.search);
     const imagingType = req.query.imagingType || '';
     const anatomicalRegion = req.query.anatomicalRegion || '';
     const complexity = req.query.complexity || '';
@@ -99,7 +108,7 @@ router.get('/public', optionalAuthMiddleware, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const search = req.query.search || '';
+    const search = asText(req.query.search);
     const imagingType = req.query.imagingType || '';
     const anatomicalRegion = req.query.anatomicalRegion || '';
     const complexity = req.query.complexity || '';
@@ -210,11 +219,8 @@ router.get('/public', optionalAuthMiddleware, async (req, res) => {
 // ✅ ROUTE POST MANQUANTE - AJOUT CRITIQUE POUR LA CRÉATION DE PROTOCOLES
 router.post('/', authMiddleware, async (req, res) => {
   try {
-    console.log(`[rifim] Création du protocole : ${req.body.title}`);
-    console.log('Données complètes:', req.body);
-
     const protocolData = {
-      ...req.body,
+      ...writable(req.body),
       user: req.userId,
       sequences: req.body.sequences || [],
       tags: req.body.tags || [],
@@ -235,9 +241,6 @@ router.post('/', authMiddleware, async (req, res) => {
       updatedAt: new Date()
     };
     
-    console.log(`Création du protocole : ${protocolData.title}`);
-    console.log('Données complètes:', protocolData);
-
     const protocol = new Protocol(protocolData);
     const newProtocol = await protocol.save();
     
@@ -247,9 +250,7 @@ router.post('/', authMiddleware, async (req, res) => {
   } catch (error) {
     console.error('Erreur détaillée lors de la création du protocole:', error);
     res.status(500).json({ 
-      message: 'Erreur lors de la création du protocole',
-      error: error.message,
-      details: error.errors // Afficher les erreurs de validation Mongoose
+      message: 'Erreur lors de la création du protocole'
     });
   }
 });
@@ -345,11 +346,7 @@ router.put('/:id', authMiddleware, async (req, res) => {
     }
 
     // Mettre à jour les champs
-    Object.keys(req.body).forEach(key => {
-      if (key !== 'user' && key !== 'changeDescription' && key !== 'ratings' && key !== 'averageRating' && key !== 'ratingsCount') {
-        protocol[key] = req.body[key];
-      }
-    });
+    protocol.set(writable(req.body));
 
     const updatedProtocol = await protocol.save();
     
@@ -379,11 +376,7 @@ router.patch('/:id', authMiddleware, async (req, res) => {
     }
 
     // Mettre à jour seulement les champs fournis (sauf les champs de notation)
-    Object.keys(req.body).forEach(key => {
-      if (key !== 'user' && key !== 'ratings' && key !== 'averageRating' && key !== 'ratingsCount') {
-        protocol[key] = req.body[key];
-      }
-    });
+    protocol.set(writable(req.body));
 
     await protocol.save();
     
@@ -541,7 +534,7 @@ router.post('/:id/rate', authMiddleware, async (req, res) => {
 
     // Empêcher l'auto-notation
     if (protocol.user.toString() === req.userId) {
-      return res.status(403).json({ message: 'Vous ne pouvez pas noter votre propre protocole' });
+      return res.status(403).json({ message: 'Tu ne peux pas noter ton propre protocole' });
     }
 
     const { rating, comment } = req.body;
@@ -668,7 +661,7 @@ router.get('/:id/ratings', async (req, res) => {
       return res.status(400).json({ message: 'ID de protocole invalide' });
     }
 
-    const protocol = await Protocol.findById(req.params.id);
+    const protocol = await Protocol.findOne({ _id: req.params.id, public: true });
     if (!protocol) {
       return res.status(404).json({ message: 'Protocole non trouvé' });
     }
@@ -723,7 +716,7 @@ router.post('/:id/review', authMiddleware, async (req, res) => {
     });
 
     if (existingRating) {
-      return res.status(400).json({ message: 'Vous avez déjà évalué ce protocole' });
+      return res.status(400).json({ message: 'Tu as déjà évalué ce protocole' });
     }
 
     // Créer une nouvelle note
