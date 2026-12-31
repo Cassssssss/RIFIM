@@ -1,12 +1,18 @@
-import React, { useState, useEffect, useCallback, useRef, memo, useMemo } from 'react';
-import { useParams, Link } from 'react-router-dom';
-import { Box, ChevronDown, ChevronUp, X, ChevronLeft, ChevronRight, Eye, EyeOff, FileText } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useContext, useRef, memo, useMemo } from 'react';
+import { useNavigate, useParams, Link } from 'react-router-dom';
+import { ThemeContext, ThemeProvider } from 'styled-components';
+import { Box, Eye, FileText, ImageOff, X } from 'lucide-react';
 import axios from '../utils/axiosConfig';
 import styles from './RadiologyViewer.module.css';
 import ViewerSettings from './ViewerSettings';
+import ViewerCursors, { endGesture, flashGesture, startGesture } from './ViewerCursors';
 import MprViewer from './MprViewer';
 import WindowedImage from './WindowedImage';
 import WindowControls from './WindowControls';
+import ErrorMessage from './ErrorMessage';
+import LoadingSpinner from './LoadingSpinner';
+import CaseNav, { viewerPath } from './CaseNav';
+import AnswerPanel from './AnswerPanel';
 import SliceMarks from './SliceMarks';
 import ViewerTools, { ToolHint } from './ViewerTools';
 import { accumulateSlices, readSensitivity, SENSITIVITY_STORAGE_KEY } from '../utils/viewerSensitivity';
@@ -17,49 +23,22 @@ import { isCtDensity } from '../utils/density';
 import { adjustWindow } from '../utils/windowing';
 import { guessAcquisition, MIN_SLICES } from '../utils/volume';
 import { isShortcut, PLANE_KEYS } from '../utils/keyboard';
+import useDoubleClick from '../utils/useDoubleClick';
 import useMarks from '../utils/useMarks';
 import useStored from '../utils/useStored';
+import useCaseSequence from '../utils/useCaseSequence';
+import { themeFor } from '../theme';
 
 const transformOf = ({ scale, translateX, translateY }) => `scale(${scale}) translate(${translateX}px, ${translateY}px)`;
-
-// Composant simple sans cache complexe
-const CollapsibleImageGallery = memo(({ folder, images, onImageClick, onDeleteImage }) => {
-  const [isOpen, setIsOpen] = useState(false);
-
-  return (
-    <div className={styles.galleryContainer}>
-      <div className={styles.galleryHeader} onClick={() => setIsOpen(!isOpen)}>
-        <h3>{folder}</h3>
-        {isOpen ? <ChevronUp /> : <ChevronDown />}
-      </div>
-      {isOpen && (
-        <div className={styles.imagesGrid}>
-          {images.map((image, index) => (
-            <div key={index} className={styles.imageWrapper}>
-              <img
-                src={`${process.env.REACT_APP_SPACES_URL}/${image}`}
-                alt={`${folder} image ${index}`}
-                onClick={() => onImageClick(folder, index)}
-                className={styles.thumbnailImage}
-                loading="lazy"
-              />
-              <button onClick={() => onDeleteImage(folder, image)} className={styles.deleteButton}>
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-});
+const WHOLE_IMAGE = { scale: 1, translateX: 0, translateY: 0 };
 
 // ==================== COMPOSANT PRINCIPAL ====================
 
-function RadiologyViewer() {
-  const { caseId } = useParams();
+function RadiologyViewer({ caseId, containerRef, viewMode, setViewMode }) {
+  const navigate = useNavigate();
   const [currentCase, setCurrentCase] = useState(null);
-  const containerRef = useRef(null);
+  const [caseError, setCaseError] = useState('');
+  const sequence = useCaseSequence(currentCase);
   const scrollRemainders = useRef({});
   const displayedImages = useRef({});
   const [sensitivity, setSensitivity] = useState(readSensitivity);
@@ -102,9 +81,12 @@ function RadiologyViewer() {
     return window.innerWidth <= 768 || window.matchMedia('(pointer: coarse)').matches;
   });
   
-  // Mode viewer : forcé à 1 sur mobile au démarrage
-  const [viewMode, setViewMode] = useState(() => isMobile ? 1 : 1);
+  const [brokenImages, setBrokenImages] = useState({}); // les vues dont l'image ne se charge pas
+  const reportImage = useCallback((side, broken) => setBrokenImages(previous => (
+    Boolean(previous[side]) === broken ? previous : { ...previous, [side]: broken }
+  )), []);
   const [isResponseVisible, setIsResponseVisible] = useState(false);
+  const [responseOpened, setResponseOpened] = useState(false); // une fois ouvert, le panneau garde ce qu'on y a écrit
   
   // 🆕 NOUVEAU : État pour les infos cliniques
   const [isClinicalInfoVisible, setIsClinicalInfoVisible] = useState(false);
@@ -195,9 +177,28 @@ function RadiologyViewer() {
     setMprPlane(plane);
     setMprFolder(folder);
   }, [currentCase]);
-  const mainFolder = viewMode <= 2 ? currentFolderLeft : currentFolderTopLeft;
+
+  // ---- Double-clic : une vue seule en grand, puis retour à la disposition d'avant ----
+  const [enlarged, setEnlarged] = useState(null); // { side, view } : la vue agrandie et le zoom qu'elle avait, rendu au retour
+  const enlarge = useCallback((side) => {
+    const { scale, translateX, translateY } = imageControls[side];
+    setEnlarged({ side, view: { scale, translateX, translateY } });
+    setImageControls(prev => ({ ...prev, [side]: { ...prev[side], ...WHOLE_IMAGE } }));
+  }, [imageControls]);
+  const shrink = useCallback(() => {
+    if (!enlarged) return;
+    const { side, view } = enlarged;
+    setImageControls(prev => ({ ...prev, [side]: { ...prev[side], ...view } }));
+    setEnlarged(null);
+  }, [enlarged]);
+
+  const mainFolder = enlarged ? {
+    left: currentFolderLeft, right: currentFolderRight, topLeft: currentFolderTopLeft,
+    topRight: currentFolderTopRight, bottomLeft: currentFolderBottomLeft, bottomRight: currentFolderBottomRight
+  }[enlarged.side] : viewMode <= 2 ? currentFolderLeft : currentFolderTopLeft;
 
   const annotations = useMarks(caseId);
+  const doubleClick = useDoubleClick(enlarged ? shrink : enlarge, Boolean(annotations.tool));
   const [negative, setNegative] = useState(false);
 
   // ==================== FONCTION loadImage SIMPLIFIÉE ==================== 
@@ -661,32 +662,25 @@ function RadiologyViewer() {
   // ==================== FONCTION DE CHANGEMENT DE MODE ====================
 
   const cycleViewMode = useCallback(() => {
-    setViewMode(prev => {
-      if (isMobile) {
-        return prev === 1 ? 2 : 1;
-      } else {
-        const nextMode = prev >= 4 ? 1 : prev + 1;
-        
-        if (nextMode === 1 && singleViewerRef.current && leftViewerRef.current) {
-          singleViewerRef.current.src = leftViewerRef.current.src;
-          setImageControls(prevControls => ({
-            ...prevControls,
-            single: {...prevControls.left}
-          }));
-        } else if (nextMode === 2 && leftViewerRef.current && singleViewerRef.current) {
-          leftViewerRef.current.src = singleViewerRef.current.src;
-          rightViewerRef.current.src = singleViewerRef.current.src;
-          setImageControls(prevControls => ({
-            ...prevControls,
-            left: {...prevControls.single},
-            right: {...prevControls.single}
-          }));
-        }
-        
-        return nextMode;
-      }
-    });
-  }, [isMobile]);
+    if (enlarged) {
+      shrink(); // le bouton porte encore le nom de la disposition d'avant : il y ramène
+      return;
+    }
+    if (isMobile) {
+      setViewMode(viewMode === 1 ? 2 : 1);
+      return;
+    }
+    const nextMode = viewMode >= 4 ? 1 : viewMode + 1;
+    if (nextMode === 1 && singleViewerRef.current && leftViewerRef.current) {
+      singleViewerRef.current.src = leftViewerRef.current.src;
+      setImageControls(prevControls => ({ ...prevControls, single: { ...prevControls.left } }));
+    } else if (nextMode === 2 && leftViewerRef.current && singleViewerRef.current) {
+      leftViewerRef.current.src = singleViewerRef.current.src;
+      rightViewerRef.current.src = singleViewerRef.current.src;
+      setImageControls(prevControls => ({ ...prevControls, left: { ...prevControls.single }, right: { ...prevControls.single } }));
+    }
+    setViewMode(nextMode);
+  }, [isMobile, viewMode, setViewMode, enlarged, shrink]);
 
   // 🆕 FONCTION DE RESET DE POSITION (triple-tap optionnel)
   const resetImagePosition = useCallback((side) => {
@@ -723,8 +717,9 @@ function RadiologyViewer() {
       localStorage.setItem(SIZE_STORAGE_KEY, next ? 'native' : 'fit');
     } catch { /* Le choix reste valable jusqu'à la fermeture de la page. */ }
     setImageControls(prev => Object.fromEntries(Object.entries(prev).map(([side, controls]) => [
-      side, { ...controls, scale: 1, translateX: 0, translateY: 0 }
+      side, { ...controls, ...WHOLE_IMAGE }
     ])));
+    setEnlarged(view => view && { ...view, view: WHOLE_IMAGE });
   }, [nativeSize, mprFolder]);
 
   // Le zoom du navigateur ou un changement d'écran modifie la taille d'un pixel.
@@ -844,50 +839,30 @@ function RadiologyViewer() {
     event.target.classList.add('dragging');
   }, [isMobile]);
 
+  // Affiche une séquence dans une vue, à partir de sa première coupe.
+  const showFolder = useCallback((folder, side) => {
+    if (!currentCase?.images?.[folder]) return;
+    loadImage(folder, 0, side);
+    const [setFolder, setIndex] = {
+      left: [setCurrentFolderLeft, setCurrentIndexLeft],
+      single: [setCurrentFolderLeft, setCurrentIndexLeft],
+      right: [setCurrentFolderRight, setCurrentIndexRight],
+      topLeft: [setCurrentFolderTopLeft, setCurrentIndexTopLeft],
+      topRight: [setCurrentFolderTopRight, setCurrentIndexTopRight],
+      bottomLeft: [setCurrentFolderBottomLeft, setCurrentIndexBottomLeft],
+      bottomRight: [setCurrentFolderBottomRight, setCurrentIndexBottomRight]
+    }[side];
+    setFolder(folder);
+    setIndex(0);
+  }, [currentCase, loadImage]);
+
   const handleDrop = useCallback((event, side) => {
-    if (isMobile) {
-      event.preventDefault();
-      return;
-    }
-    
     event.preventDefault();
-    const folder = event.dataTransfer.getData('text');
-    
-    if (currentCase && currentCase.images && currentCase.images[folder]) {
-      loadImage(folder, 0, side);
-      
-      switch(side) {
-        case 'left':
-        case 'single':
-          setCurrentFolderLeft(folder);
-          setCurrentIndexLeft(0);
-          break;
-        case 'right':
-          setCurrentFolderRight(folder);
-          setCurrentIndexRight(0);
-          break;
-        case 'topLeft':
-          setCurrentFolderTopLeft(folder);
-          setCurrentIndexTopLeft(0);
-          break;
-        case 'topRight':
-          setCurrentFolderTopRight(folder);
-          setCurrentIndexTopRight(0);
-          break;
-        case 'bottomLeft':
-          setCurrentFolderBottomLeft(folder);
-          setCurrentIndexBottomLeft(0);
-          break;
-        case 'bottomRight':
-          setCurrentFolderBottomRight(folder);
-          setCurrentIndexBottomRight(0);
-          break;
-      }
-    }
-    
+    if (isMobile) return;
+    showFolder(event.dataTransfer.getData('text'), side);
     event.target.classList.remove('drag-over');
     document.querySelectorAll('.folder-thumbnail').forEach(el => el.classList.remove('dragging'));
-  }, [currentCase, loadImage, isMobile]);
+  }, [showFolder, isMobile]);
 
   // ==================== GESTION SOURIS (DESKTOP SEULEMENT) ====================
 
@@ -958,6 +933,14 @@ function RadiologyViewer() {
     setStartY(e.clientY);
   }, [isPanning, isZooming, isAdjustingContrast, isDragging, startX, startY, handlePan, handleZoom, handleContrast, handleScroll, handleMouseUp, isMobile]);
 
+  // Le curseur montre le geste en cours.
+  useEffect(() => {
+    const gesture = isPanning ? 'pan' : isZooming ? 'zoom' : isAdjustingContrast ? 'window' : isDragging ? 'scroll' : null;
+    if (!gesture) return undefined;
+    startGesture(gesture);
+    return endGesture;
+  }, [isPanning, isZooming, isAdjustingContrast, isDragging]);
+
   // 🔧 CORRECTION : Ajouter un handler global pour mouseup
   useEffect(() => {
     if (isMobile) return;
@@ -1001,10 +984,12 @@ function RadiologyViewer() {
     
     if (e.ctrlKey || e.metaKey) {
       handleZoom(targetSide, -e.deltaY);
+      flashGesture('zoom');
     } else {
       // Wheel events can be expressed in pixels, lines or pages.
       const delta = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1);
       handleScroll(delta, false, targetSide);
+      flashGesture('scroll');
     }
   }, [viewMode, handleZoom, handleScroll, isMobile]);
 
@@ -1030,7 +1015,7 @@ function RadiologyViewer() {
     if (isMobile && viewMode > 2) {
       setViewMode(1);
     }
-  }, [isMobile, viewMode]);
+  }, [isMobile, viewMode, setViewMode]);
 
   // Effect pour gérer la molette (desktop uniquement)
   useEffect(() => {
@@ -1052,12 +1037,17 @@ function RadiologyViewer() {
   useEffect(() => {
     if (isMobile) return;
     
+    const showMode = (mode) => {
+      setMprFolder(null);
+      shrink();
+      setViewMode(mode);
+    };
     const handleKeyDown = (event) => {
       if (event.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         if (mprFolder) return; // le MPR a son propre défilement
         event.preventDefault();
-        const sides = viewMode === 1 ? ['single'] : viewMode === 2 ? ['left', 'right']
+        const sides = enlarged ? [enlarged.side] : viewMode === 1 ? ['single'] : viewMode === 2 ? ['left', 'right']
           : viewMode === 3 ? ['topLeft', 'topRight', 'bottomLeft']
           : ['topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
         sides.forEach(side => handleScroll(event.key === 'ArrowDown' ? 1 : -1, false, side, true));
@@ -1069,22 +1059,23 @@ function RadiologyViewer() {
         setMprFolder(null);
         return;
       }
+      if (letter === 'n' || letter === 'p') {
+        const target = letter === 'n' ? sequence.next : sequence.previous;
+        if (target) navigate(viewerPath(target), { replace: true });
+        return;
+      }
       if (!mprFolder && (letter === 'm' || PLANE_KEYS[letter])) {
         openMpr(mainFolder, PLANE_KEYS[letter]); // une fois ouvert, le MPR gère lui-même A, C et S
         return;
       }
       if (event.key === "&" || event.key === "1") {
-        setMprFolder(null);
-        setViewMode(1);
+        showMode(1);
       } else if (event.key === "é" || event.key === "2") {
-        setMprFolder(null);
-        setViewMode(2);
+        showMode(2);
       } else if (event.key === "\"" || event.key === "3") {
-        setMprFolder(null);
-        setViewMode(3);
+        showMode(3);
       } else if (event.key === "'" || event.key === "4") {
-        setMprFolder(null);
-        setViewMode(4);
+        showMode(4);
       }
     };
 
@@ -1092,12 +1083,13 @@ function RadiologyViewer() {
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [handleScroll, viewMode, isMobile, mprFolder, mainFolder, openMpr]);
+  }, [handleScroll, viewMode, setViewMode, isMobile, mprFolder, mainFolder, openMpr, enlarged, shrink, sequence.next, sequence.previous, navigate]);
 
   // Effect pour charger le cas
   useEffect(() => {
     const fetchCase = async () => {
       try {
+        setCaseError('');
         const response = await axios.get(`/cases/${caseId}`);
         const caseData = response.data;
         setCurrentCase(caseData);
@@ -1120,6 +1112,9 @@ function RadiologyViewer() {
         }
       } catch (error) {
         console.error('Erreur lors de la récupération du cas:', error);
+        setCaseError([403, 404].includes(error.response?.status)
+          ? "Ce cas n'existe pas, ou il est privé."
+          : 'Impossible de charger ce cas. Recharge la page pour réessayer.');
       }
     };
 
@@ -1260,8 +1255,9 @@ function RadiologyViewer() {
 
     return (
       <div 
-        className={`${styles.viewer} ${className} ${styles[side]} ${isLoading ? styles.loading : ''}`}
+        className={`${styles.viewer} ${className} ${styles[side]} ${isLoading ? styles.loading : ''} ${enlarged ? (enlarged.side === side ? styles.enlarged : styles.behind) : ''}`}
         data-viewer-side={side}
+        {...(!isMobile && side !== 'single' ? doubleClick(side) : {})}
         onMouseDown={(e) => handleMouseDown(e, side)}
         onMouseMove={(e) => handleMouseMove(e, side)}
         onMouseUp={handleMouseUp}
@@ -1277,15 +1273,23 @@ function RadiologyViewer() {
         </div>
         <img 
           ref={viewerRef}
-          className={styles.image} 
-          alt={`Image médicale ${side}`}
-          onLoad={(e) => setNativeSize(e.currentTarget)}
+          className={`${styles.image} ${brokenImages[side] ? styles.imageBroken : ''}`}
+          alt={totalImages ? `${folderName}, image ${currentIndex + 1} sur ${totalImages}` : ''}
+          onLoad={(e) => { setNativeSize(e.currentTarget); reportImage(side, false); }}
           onError={(e) => {
             // Si le CDN ne répond pas, l'image reste disponible à son adresse d'origine.
             const originUrl = toOriginUrl(e.currentTarget.src);
             if (originUrl !== e.currentTarget.src) e.currentTarget.src = originUrl;
+            else reportImage(side, true);
           }}
         />
+        {(brokenImages[side] || totalImages === 0) && (
+          <div className={styles.imageMessage} role="status">
+            <ImageOff size={26} aria-hidden="true" />
+            <p>{totalImages === 0 ? "Ce cas n'a pas d'image dans cette série." : `L'image ${currentIndex + 1} ne s'affiche pas. Vérifie ta connexion.`}</p>
+            {totalImages > 0 && <button type="button" className={styles.contrastReset} onClick={() => loadImage(folderName, currentIndex, side)}>Réessayer</button>}
+          </div>
+        )}
         {window && (
           <WindowedImage store={store} folder={folderName} urls={currentCase.images[folderName]} index={currentIndex}
             window={window} transform={transformOf(controls)} filter={negative ? 'invert(1)' : undefined} onError={reportFailure} />
@@ -1299,9 +1303,9 @@ function RadiologyViewer() {
           onReset={() => resetContrast(side)} />
       </div>
     );
-  }, [handleMouseDown, handleMouseMove, handleMouseUp, handleDrop, 
+  }, [handleMouseDown, doubleClick, enlarged, handleMouseMove, handleMouseUp, handleDrop, 
       handleTouchStart, handleTouchMove, handleTouchEnd, getFolderName, getCurrentIndex, 
-      currentCase, loadingStates, imageControls, resetContrast, densityUrl, store, setWindow, reportFailure, negative, isMobile, annotations]);
+      currentCase, loadingStates, imageControls, brokenImages, reportImage, loadImage, resetContrast, densityUrl, store, setWindow, reportFailure, negative, isMobile, annotations]);
 
   // 🚀 NOUVEAU : Fonction de rendu optimisée pour les thumbnails
   const renderFolderThumbnails = useCallback(() => {
@@ -1322,10 +1326,7 @@ function RadiologyViewer() {
               }}
               onClick={(e) => {
                 if (!isMobile) {
-                  // Click desktop : charge l'image
-                  loadImage(folder, 0, viewMode === 1 ? 'single' : 'left');
-                  setCurrentFolderLeft(folder);
-                  setCurrentIndexLeft(0);
+                  showFolder(folder, enlarged?.side || (viewMode === 1 ? 'single' : 'left'));
                   setMprFolder(open => open && folder);
                 }
               }}
@@ -1353,17 +1354,16 @@ function RadiologyViewer() {
                 }
               }}
             >
-              <img 
-                src={currentCase.folderMainImages?.[folder] || `${process.env.REACT_APP_SPACES_URL}/images/default.jpg`}
-                alt={`${folder} thumbnail`} 
-                className={styles.folderThumbnailImage}
-                loading="lazy"
-                onError={(e) => {
-                  if (e.target.src !== `${process.env.REACT_APP_SPACES_URL}/images/default.jpg`) {
-                    e.target.src = `${process.env.REACT_APP_SPACES_URL}/images/default.jpg`;
-                  }
-                }}
-              />
+              {/* Sans vignette, ou si elle ne se charge pas, il reste le nom de la série sur fond noir. */}
+              {(currentCase.folderMainImages?.[folder] || currentCase.images?.[folder]?.[0]) && (
+                <img
+                  src={currentCase.folderMainImages?.[folder] || currentCase.images[folder][0]}
+                  alt=""
+                  className={styles.folderThumbnailImage}
+                  loading="lazy"
+                  onError={(e) => { e.target.style.visibility = 'hidden'; }}
+                />
+              )}
               <div className={styles.folderThumbnailLabel}>{folder}</div>
             </div>
           );
@@ -1371,7 +1371,7 @@ function RadiologyViewer() {
       </div>
     );
   }, [currentCase, isMobile, handleDragStart, handleMobileDragStart, handleMobileDragMove, 
-      handleMobileDragEnd, loadImage, viewMode, isDraggingFolder]);
+      handleMobileDragEnd, loadImage, showFolder, enlarged, viewMode, isDraggingFolder]);
 
   // ==================== FONCTION DE RENDU DU MAIN VIEWER ====================
 
@@ -1422,7 +1422,13 @@ function RadiologyViewer() {
 
   // ==================== FONCTIONS D'AFFICHAGE ====================
 
-  if (!currentCase) return <div>Chargement...</div>;
+  if (caseError || !currentCase) {
+    return (
+      <div className={`${styles.container} ${styles.waiting}`}>
+        {caseError ? <><ErrorMessage message={caseError} /><Link to="/cases-list">Revenir à mes cas</Link></> : <LoadingSpinner />}
+      </div>
+    );
+  }
 
   const showsNativeSize = mprFolder ? mprNativeSize : nativeSize;
   const canOpenMpr = (currentCase.images?.[mainFolder]?.length || 0) >= MIN_SLICES;
@@ -1447,20 +1453,23 @@ function RadiologyViewer() {
       }
     } else {
       switch(viewMode) {
-        case 1: return 'Mode 1 viewer';
-        case 2: return 'Mode 2 viewers';
-        case 3: return 'Mode 3 viewers';
-        case 4: return 'Mode 4 viewers';
-        default: return 'Mode 1 viewer';
+        case 1: return '1 vue';
+        case 2: return '2 vues';
+        case 3: return '3 vues';
+        case 4: return '4 vues';
+        default: return '1 vue';
       }
     }
   };
       
   return (
-    <div ref={containerRef} className={`${styles.container} ${showsNativeSize && !isMobile ? styles.nativeSize : ''}`}>
+    <div className={`${styles.container} ${isMobile ? '' : styles.withTools} ${showsNativeSize && !isMobile ? styles.nativeSize : ''}`}>
       <div className={styles.content}>
         <div className={styles.layout}>
-          {renderFolderThumbnails()}
+          <div className={styles.side}>
+            <CaseNav caseDoc={currentCase} sequence={sequence} />
+            {renderFolderThumbnails()}
+          </div>
           {/* Le viewer reste en place sous le MPR : on le retrouve tel qu'on l'a quitté. */}
           <div id="main-viewer" className={styles.mainViewer} style={mprFolder ? { display: 'none' } : undefined}>
             {renderMainViewer()}
@@ -1473,6 +1482,7 @@ function RadiologyViewer() {
           )}
         </div>
         <ToolHint annotations={annotations} inMpr={Boolean(mprFolder)} />
+        {!isMobile && <ViewerCursors />}
       </div>
 
       <div className={styles.bottomBar}>
@@ -1501,19 +1511,20 @@ function RadiologyViewer() {
                   </>
                 ) : (
                   <>
-                    <li><strong>1 (&)</strong> Mode 1 viewer</li>
-                    <li><strong>2 (é)</strong> Mode 2 viewers</li>
-                    <li><strong>3 (")</strong> Mode 3 viewers</li>
-                    <li><strong>4 (')</strong> Mode 4 viewers</li>
+                    <li><strong>1 (&)</strong> 1 vue</li>
+                    <li><strong>2 (é)</strong> 2 vues</li>
+                    <li><strong>3 (")</strong> 3 vues</li>
+                    <li><strong>4 (')</strong> 4 vues</li>
                     <li><strong>M</strong> Ouvrir le MPR</li>
                     <li><strong>A, C, S</strong> MPR en axial, coronal ou sagittal</li>
                     <li><strong>V</strong> Revenir à la visionneuse</li>
                     <li><strong>↑ ↓</strong> Navigation synchronisée</li>
+                    <li><strong>N, P</strong> Cas suivant, cas précédent</li>
+                    <li><strong>Double-clic</strong> Afficher une vue seule, puis revenir</li>
                     <li><strong>Shift + clic gauche</strong> Déplacer</li>
                     <li><strong>Clic droit</strong> Zoom</li>
                     <li><strong>Shift + clic droit</strong> Contraste (↔) et Luminosité (↕) ; fenêtrage sur un DICOM</li>
                     <li><strong>Clic gauche dans le MPR</strong> Défiler les coupes, ou déplacer le repère sous la souris</li>
-                    <li><strong>Double-clic dans le MPR</strong> Afficher une vue seule, puis revenir</li>
                     <li><strong>R dans le MPR</strong> Afficher ou cacher les repères</li>
                     <li><strong>Coin bas gauche d'une recoupe</strong> La glisser dans la grande vue</li>
                     <li><strong>Outils</strong> Règle, angles, surface, densité, flèche… ; Échap pour annuler</li>
@@ -1538,11 +1549,12 @@ function RadiologyViewer() {
           {/* 🆕 NOUVEAU : Bouton pour les infos cliniques */}
           <button 
             className={styles.responseButton}
+            aria-expanded={isClinicalInfoVisible}
             onClick={() => setIsClinicalInfoVisible(!isClinicalInfoVisible)}
             title="Informations cliniques du patient"
           >
-            <FileText size={16} />
-            {!isMobile && 'Infos cliniques'}
+            <FileText size={16} aria-hidden="true" />
+            Infos<span className={styles.longLabel}>&nbsp;cliniques</span>
           </button>
 
           {!isMobile && (
@@ -1567,26 +1579,17 @@ function RadiologyViewer() {
               {getViewModeText()}
             </button>
           )}
-          <button 
+          <button
+            type="button"
             className={styles.responseButton}
-            onClick={() => setIsResponseVisible(!isResponseVisible)}
-            aria-label={isResponseVisible ? 'Cacher la réponse' : 'Voir la réponse'}
-            title={isResponseVisible ? 'Cacher la réponse' : 'Voir la réponse'}
+            aria-expanded={isResponseVisible}
+            title={isResponseVisible ? 'Cacher la réponse' : 'Répondre, puis voir la réponse'}
+            onClick={() => { setIsResponseVisible(!isResponseVisible); setResponseOpened(true); }}
           >
-            {isResponseVisible ? (
-              <>
-                <EyeOff size={16} />
-                <span className={styles.actionLabel}>Cacher la réponse</span>
-              </>
-            ) : (
-              <>
-                <Eye size={16} />
-                <span className={styles.actionLabel}>Voir la réponse</span>
-              </>
-            )}
+            <Eye size={16} aria-hidden="true" /> Réponse
           </button>
           <Link to={`/sheet/${caseId}`} className={styles.sheetLink}>
-            📋 Fiche récapitulative
+            Fiche<span className={styles.longLabel}>&nbsp;récapitulative</span>
           </Link>
         </div>
       </div>
@@ -1595,7 +1598,7 @@ function RadiologyViewer() {
       {isClinicalInfoVisible && currentCase && (
         <div className={styles.clinicalInfoBox}>
           <div className={styles.clinicalInfoHeader}>
-            <h3>📋 Informations cliniques</h3>
+            <h3>Informations cliniques</h3>
             <button 
               onClick={() => setIsClinicalInfoVisible(false)}
               className={styles.closeButton}
@@ -1616,13 +1619,28 @@ function RadiologyViewer() {
         </div>
       )}
 
-      {isResponseVisible && currentCase && currentCase.answer && (
-        <div className={styles.responseBox}>
-          <p className={styles.responseText}>{currentCase.answer}</p>
-        </div>
+      {responseOpened && (
+        <AnswerPanel caseDoc={currentCase} next={sequence.next} hidden={!isResponseVisible} focus={!isMobile} onClose={() => setIsResponseVisible(false)} />
       )}
     </div>
   );
 }
 
-export default memo(RadiologyViewer);
+const Viewer = memo(RadiologyViewer);
+
+// Le cadre reste en place d'un cas à l'autre : on garde le plein écran et le nombre de vues.
+// Il est sombre dans les deux modes du site : une barre blanche éblouirait à côté des images.
+export default function CaseViewer() {
+  const { caseId } = useParams();
+  const stageRef = useRef(null);
+  const [viewMode, setViewMode] = useState(1);
+  const theme = themeFor(useContext(ThemeContext)?.palette, true);
+  const colors = Object.fromEntries(Object.entries(theme.tw).map(([name, value]) => [`--color-${name}`, value]));
+  return (
+    <ThemeProvider theme={theme}>
+      <div ref={stageRef} className={styles.stage} style={colors}>
+        <Viewer key={caseId} caseId={caseId} containerRef={stageRef} viewMode={viewMode} setViewMode={setViewMode} />
+      </div>
+    </ThemeProvider>
+  );
+}

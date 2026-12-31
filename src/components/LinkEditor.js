@@ -1,99 +1,56 @@
-import React, { useState, useEffect, useRef } from 'react';
-import styled from 'styled-components';
+import React, { useState, useRef } from 'react';
+import styled, { useTheme } from 'styled-components';
+import { control, dialog, field, overlay, primaryControl } from './shared/designSystem';
 import { Editor } from '@tinymce/tinymce-react';
 import axios from '../utils/axiosConfig';
+import { ask } from './shared/Dialogs';
 
 const Modal = styled.div`
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
+  ${overlay}
+  /* Sous les fenêtres de l'éditeur de texte (1300). */
+  z-index: 1100;
 `;
 
 const ModalContent = styled.div`
-  background-color: white;
-  padding: 2rem;
-  border-radius: 8px;
-  width: 90%;
-  max-width: 1000px;
-  max-height: 90vh;
-  overflow-y: auto;
+  ${dialog}
+  width: 1000px;
+  input[type='text'] { ${field} }
 `;
 
 const ButtonContainer = styled.div`
   display: flex;
-  justify-content: flex-end;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.75rem;
   margin-top: 1rem;
 `;
 
 const Button = styled.button`
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  border: none;
-  cursor: pointer;
-  font-size: 14px;
-  
-  &.primary {
-    background-color: #4a69bd;
-    color: white;
-    &:hover {
-      background-color: #3c55a5;
-    }
-  }
-  
-  &.secondary {
-    background-color: #e2e8f0;
-    color: #4a5568;
-    &:hover {
-      background-color: #cbd5e0;
-    }
-  }
+  ${control}
+  &.primary { ${primaryControl} }
 `;
 
-const LinkEditor = ({ onClose, onSave, elementId, questionnaireId, linkIndex, initialContent = '', initialTitle = '' }) => {
+const LinkEditor = ({ onClose, onSave, elementId, questionnaireTitle, linkIndex, initialContent = '', initialTitle = '' }) => {
     const [content, setContent] = useState(initialContent);
     const [title, setTitle] = useState(initialTitle);
+    const dark = useTheme().name === 'dark';
     const editorRef = useRef(null);
-  
-    useEffect(() => {
-        const fetchContent = async () => {
-          try {
-            const response = await axios.get(`/questionnaires/${questionnaireId}/links/${elementId}`);
-            if (response.data && response.data.links && typeof linkIndex !== 'undefined') {
-              setContent(response.data.links[linkIndex]?.content || '');
-              setTitle(response.data.links[linkIndex]?.title || '');
-            }
-          } catch (error) {
-            console.error('Erreur lors du chargement du contenu:', error);
-          }
-        };
-      
-        if (elementId && questionnaireId) {
-          fetchContent();
-        }
-      }, [elementId, questionnaireId, linkIndex]);
+    const written = useRef(false);
+
+    const close = async () => {
+      if (written.current && !await ask({ title: 'Fermer sans enregistrer la fiche ?', text: 'Ce que tu as écrit sera perdu.', confirm: 'Fermer sans enregistrer', cancel: 'Continuer à écrire', danger: true })) return;
+      onClose();
+    };
   
     const handleSave = async () => {
-      try {
-        await onSave(elementId, content, linkIndex, title); // Ajout du titre
-        onClose();
-      } catch (error) {
-        console.error('Erreur lors de la sauvegarde:', error);
-      }
+      if (await onSave(elementId, content, linkIndex, title)) onClose();
     };
 
   const handleImageUpload = (blobInfo, progress) => new Promise((resolve, reject) => {
     const formData = new FormData();
-    formData.append('file', blobInfo.blob(), blobInfo.filename());
+    formData.append('questionnaireTitle', questionnaireTitle);
+    formData.append('image', blobInfo.blob(), blobInfo.filename());
 
-    axios.post(`/questionnaires/${questionnaireId}/links-images`, formData, {
+    axios.post('/upload-image', formData, {
       headers: {
         'Content-Type': 'multipart/form-data'
       },
@@ -101,37 +58,36 @@ const LinkEditor = ({ onClose, onSave, elementId, questionnaireId, linkIndex, in
         progress(progressEvent.loaded / progressEvent.total * 100);
       }
     })
-    .then(response => {
-      if (response.data && response.data.location) {
-        resolve(response.data.location);
-      } else {
-        reject('URL invalide reçue du serveur');
-      }
-    })
-    .catch(error => {
-      reject(`Erreur d'upload: ${error.message}`);
+    .then(({ data }) => resolve(data.imageUrl))
+    .catch((error) => {
+      console.error("Erreur lors de l'envoi de l'image:", error);
+      reject({ message: "L'image n'a pas pu être envoyée.", remove: true });
     });
   });
 
   return (
-    <Modal onClick={onClose}>
-      <ModalContent onClick={e => e.stopPropagation()}>
-        <h2 className="text-xl font-semibold mb-4">Éditer la fiche</h2>
+    <Modal onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <ModalContent>
+        <h2 style={{ margin: '0 0 1rem', fontSize: '1.5rem' }}>Fiche</h2>
         {/* Ajout du champ titre */}
         <input
           type="text"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Titre du lien"
-          className="w-full p-2 mb-4 border rounded"
+          onChange={(e) => { written.current = true; setTitle(e.target.value); }}
+          placeholder="Titre de la fiche"
+          style={{ marginBottom: '1rem' }}
         />
         <Editor
+          key={dark ? 'dark' : 'light'}
           onInit={(evt, editor) => editorRef.current = editor}
           apiKey="q9documtjyjhlnuja8z0ggda10ikahcpntobydvkzka5d07p"
           value={content}
           init={{
             height: 500,
             menubar: true,
+            language: 'fr_FR',
+            skin: dark ? 'oxide-dark' : 'oxide',
+            content_css: dark ? 'dark' : 'default',
             plugins: [
               'advlist', 'autolink', 'lists', 'link', 'image', 'charmap', 'preview',
               'anchor', 'searchreplace', 'visualblocks', 'code', 'fullscreen',
@@ -146,15 +102,12 @@ const LinkEditor = ({ onClose, onSave, elementId, questionnaireId, linkIndex, in
             image_advtab: true,
             automatic_uploads: true
           }}
+          onDirty={() => { written.current = true; }}
           onEditorChange={(content) => setContent(content)}
         />
         <ButtonContainer>
-          <Button className="secondary" onClick={onClose}>
-            Annuler
-          </Button>
-          <Button className="primary" onClick={handleSave}>
-            Sauvegarder
-          </Button>
+          <Button className="primary" onClick={handleSave}>Enregistrer la fiche</Button>
+          <Button onClick={close}>Annuler</Button>
         </ButtonContainer>
       </ModalContent>
     </Modal>

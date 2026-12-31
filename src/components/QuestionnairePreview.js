@@ -1,6 +1,5 @@
-import { control } from './shared/designSystem';
-import React, { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { field, quietControl, segmented } from './shared/designSystem';
+import React, { useState } from 'react';
 import styled from 'styled-components';
 import { Camera, EyeOff, Eye, ChevronDown, ChevronUp, Plus, Italic } from 'lucide-react';
 
@@ -9,31 +8,18 @@ import { Camera, EyeOff, Eye, ChevronDown, ChevronUp, Plus, Italic } from 'lucid
 const ImagePreviewWrapper = styled.div`
   position: fixed;
   z-index: 9999;
-  background-color: ${props => props.theme.card || 'white'};
-  border: 1px solid ${props => props.theme.border || '#ccc'};
-  border-radius: 4px;
-  padding: 4px;
-  box-shadow: 0 2px 10px ${props => props.theme.shadow || 'rgba(0,0,0,0.1)'};
+  padding: 8px;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: ${({ theme }) => theme.film};
+  color: #fff;
+  img { border-radius: 8px; }
+  p { margin: 6px 4px 2px; }
 `;
 
 const FormatButton = styled.button`
-  padding: 0.5rem;
-  margin-right: 0.25rem;
-  border: 1px solid ${props => props.theme.border || '#e0e6ed'};
-  background-color: ${props => props.theme.card || '#ffffff'};
-  color: ${props => props.theme.text || '#424242'};
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.2s;
-  font-size: 14px;
+  ${quietControl}
   min-width: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  &:hover {
-    background-color: ${props => props.theme.backgroundSecondary || props.theme.hover || '#f3f4f6'};
-  }
+  padding: 0.25rem 0.4rem;
 `;
 
 const PreviewWrapper = styled.div`
@@ -42,173 +28,129 @@ const PreviewWrapper = styled.div`
   max-width: 100%;
 `;
 
-// Boutons de navigation des pages avec support mode sombre
-const PageNavigationButton = styled.button`
-  ${control}
-  background: ${props => props.isActive ? props.theme.primary : props.theme.card};
-  border-color: ${props => props.isActive ? props.theme.primary : props.theme.border};
-  color: ${props => props.isActive ? props.theme.buttonText : props.theme.textSecondary};
-  &:hover:not(:disabled) {
-    background: ${props => props.isActive ? props.theme.primaryHover : props.theme.hover};
-    color: ${props => props.isActive ? props.theme.buttonText : props.theme.text};
-  }
+const Pages = styled.div`
+  position: relative;
+  margin-bottom: 1.1rem;
+  > div { ${segmented} }
+  > input { position: absolute; z-index: 10; top: calc(100% + 6px); left: 0; width: 14rem; }
 `;
 
 const PageTitleInput = styled.input`
-  width: 100%;
-  padding: 0.5rem;
-  border: 1px solid ${props => props.theme.border || '#d1d5db'};
-  border-radius: 4px;
-  background-color: ${props => props.theme.card || 'white'};
-  color: ${props => props.theme.text || '#000'};
-  box-shadow: 0 4px 12px ${props => props.theme.shadow || 'rgba(0,0,0,0.1)'};
-  
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary || '#3b82f6'};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary || '#3b82f6'}20;
-  }
+  ${field}
 `;
 
 // Input de texte libre avec styles adaptatifs
 const FreeTextInput = styled.textarea`
-  width: 100%;
-  padding: 0.75rem;
-  border: 1px solid ${props => props.theme.border || '#d1d5db'};
-  border-radius: 8px;
-  min-height: 100px;
-  background-color: ${props => props.theme.card || 'white'};
-  color: ${props => props.theme.text || '#000'};
-  
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary || '#3b82f6'};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary || '#3b82f6'}20;
-  }
-  
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || '#6b7280'};
-  }
+  ${field}
+  min-height: 90px;
 `;
 
 // Input numérique avec styles adaptatifs
 const NumberInput = styled.input`
-  width: 100%;
-  padding: 0.75rem;
-  border: 1px solid ${props => props.theme.border || '#d1d5db'};
-  border-radius: 8px;
-  background-color: ${props => props.theme.card || 'white'};
-  color: ${props => props.theme.text || '#000'};
-  
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary || '#3b82f6'};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary || '#3b82f6'}20;
-  }
-  
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || '#6b7280'};
-  }
+  ${field}
+  max-width: 12rem;
 `;
 
 // ==================== COMPOSANTS VISUELS CORRIGÉS ====================
 
-// Card principale d'une question - Style médical moderne avec support mode sombre
+// Une question ; une sous-question est posée sur un fond teinté, sous sa réponse.
 const ModernQuestionCard = styled.div`
-  background: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 10px;
-  margin-bottom: 0.85rem;
-  overflow: hidden;
+  padding: ${({ $depth }) => ($depth ? '0' : '1rem 0 1.15rem')};
+  border-top: ${({ $depth, theme }) => ($depth ? '0' : `1px solid ${theme.border}`)};
 `;
 
-// Header d'une question - Style professionnel avec support mode sombre
 const ModernQuestionHeader = styled.div`
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.6rem 0.8rem;
-  min-height: 42px;
-  font-size: 0.9rem;
+  min-height: 30px;
+  font-size: ${({ $depth }) => ($depth ? '0.96875rem' : '1.0625rem')};
   font-weight: 600;
-  line-height: 1.4;
-  color: ${props => props.theme.text};
-  background: ${props => props.depth % 2 ? props.theme.cardSecondary : props.theme.card};
-  border-bottom: 1px solid ${props => props.theme.borderLight};
-  svg { width: 15px; height: 15px; }
-  button { display: inline-flex; align-items: center; justify-content: center; color: inherit; }
-  @media (pointer: coarse) { min-height: 44px; }
+  line-height: 1.35;
+  color: ${({ theme }) => theme.text};
+  svg { width: 18px; height: 18px; }
+  button { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; border-radius: ${({ theme }) => theme.radii.sm}; color: ${({ theme }) => theme.textSecondary}; }
+  button:hover { background: ${({ theme }) => theme.segment} !important; }
 `;
 
-// Contenu de la question avec support mode sombre
 const ModernQuestionContent = styled.div`
-  padding: 0.75rem;
-  background: ${props => props.theme.card};
+  padding-top: 0.5rem;
 `;
 
-// Options avec style médical clair - CORRIGÉ POUR MODE SOMBRE !
-const ModernOptionCard = styled.label`
+// Remplir : les réponses en pastilles côte à côte, les précisions dessous.
+// Rédiger les phrases : une réponse par ligne, avec son champ de texte.
+const Answers = styled.div`
   display: flex;
+  flex-direction: ${({ $list }) => ($list ? 'column' : 'row')};
+  flex-wrap: ${({ $list }) => ($list ? 'nowrap' : 'wrap')};
+  gap: 0.5rem;
+  > .answer { display: ${({ $list }) => ($list ? 'block' : 'contents')}; }
+`;
+
+const Details = styled.div`
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: ${({ $list }) => ($list ? '0.5rem' : 0)};
+  padding: 0.7rem 1rem 0.95rem;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: ${({ theme, $depth }) => ($depth % 2 ? theme.background : theme.backgroundSecondary)};
+  > small { display: block; color: ${({ theme }) => theme.textSecondary}; font-size: 0.875rem; }
+`;
+
+const ModernOptionCard = styled.label`
+  display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
-  min-height: 38px;
-  padding: 0.4rem 0.65rem;
-  margin-bottom: 0.4rem;
-  border: 1px solid ${props => props.checked ? props.theme.primary : props.theme.border};
-  border-radius: 7px;
-  background: ${props => props.checked ? props.theme.primary + '0a' : props.theme.card};
-  color: ${props => props.theme.text};
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 0.35rem 1rem 0.35rem 0.8rem;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ $checked, theme }) => ($checked ? theme.selected : theme.background)};
+  box-shadow: inset 0 0 0 ${({ $checked, theme }) => ($checked ? `2px ${theme.primary}` : `1px ${theme.borderControl}`)};
+  color: ${({ theme }) => theme.text};
   cursor: pointer;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  transition: border-color 150ms ease, background-color 150ms ease;
-  &:hover { border-color: ${props => props.theme.primary}; background: ${props => props.theme.hover}; }
-  &:focus-within { outline: 2px solid ${props => props.theme.primary}; outline-offset: 2px; }
+  line-height: 1.35;
+  ${({ $list }) => $list && 'display: flex;'}
+  &:hover { background: ${({ theme, $checked }) => ($checked ? theme.selected : theme.hover)}; }
+  &:focus-within { outline: 2px solid ${({ theme }) => theme.action}; outline-offset: 2px; }
   input[type='radio'], input[type='checkbox'] {
-    width: 14px;
-    height: 14px;
-    min-width: 14px;
-    min-height: 14px;
+    width: 17px;
+    height: 17px;
+    min-width: 17px;
+    min-height: 17px;
     margin: 0;
     padding: 0;
     appearance: auto;
-    border: initial;
-    border-radius: initial;
-    background: initial;
-    box-shadow: none;
     flex-shrink: 0;
-    accent-color: ${props => props.theme.primary};
-    transform: none;
+    accent-color: ${({ theme }) => theme.primary};
   }
   .option-text {
-    flex: 1;
+    flex: ${({ $list }) => ($list ? 1 : '0 1 auto')};
     min-width: 0;
     overflow-wrap: anywhere;
-    font-weight: ${props => props.checked ? '500' : '400'};
+    font-weight: ${({ $checked }) => ($checked ? 600 : 450)};
   }
   .option-actions {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     flex-wrap: wrap;
-    gap: 0.4rem;
-    margin-left: auto;
-    padding-left: 0.35rem;
-    max-width: 55%;
-    svg { width: 15px; height: 15px; }
-    label { gap: 0.35rem; }
-    label span { font-size: 0.7rem; color: ${props => props.theme.textSecondary}; }
+    gap: 0.2rem 0.75rem;
+    svg { width: 18px; height: 18px; color: ${({ theme }) => theme.textSecondary}; }
+    button[aria-label] { display: grid; place-items: center; min-width: 28px; min-height: 28px; border: 0; border-radius: 7px; background: none; &:hover { background: ${({ theme }) => theme.segment}; } }
+    label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+    label input[type='checkbox'] { width: 15px; height: 15px; min-width: 15px; min-height: 15px; }
+    label span { font-size: 0.875rem; color: ${({ theme }) => theme.textSecondary}; }
   }
-  @media (pointer: coarse) { min-height: 44px; }
+  .option-actions:empty { display: none; }
+  @media (pointer: coarse) { min-height: 46px; }
 `;
 
 // Conteneur pour les champs CR avec support mode sombre
 const CRFieldContainer = styled.div`
-  margin-top: 0.75rem;
-  padding: 0.75rem;
-  background-color: ${props => props.theme.backgroundSecondary || props.theme.background};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 8px;
+  margin: 0.5rem 0 0.75rem 1.65rem;
 `;
 
 const ImageMapContainer = styled.div`
@@ -231,26 +173,13 @@ const ImageMapContainer = styled.div`
   }
 `;
 
-const LinkButton = styled.button`
-  padding: 0.25rem 0.75rem;
+// Dans un nouvel onglet : ouvrir une fiche ne doit pas effacer les réponses en cours.
+const SheetLink = styled.a.attrs({ target: '_blank', rel: 'noopener' })`
+  ${quietControl}
+  min-height: 28px;
+  padding: 0.1rem 0.45rem;
+  color: ${({ theme }) => theme.primary};
   font-size: 0.875rem;
-  color: ${props => props.theme.primary || "#3b82f6"};
-  background-color: ${props => props.theme.primary ? 
-    `${props.theme.primary}15` : "#eff6ff"};
-  border-radius: 0.375rem;
-  border: 1px solid ${props => props.theme.primary ? 
-    `${props.theme.primary}30` : "#bfdbfe"};
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  transition: all 0.2s;
-  font-weight: 500;
-
-  &:hover {
-    background-color: ${props => props.theme.primary ? 
-      `${props.theme.primary}25` : "#dbeafe"};
-    border-color: ${props => props.theme.primary || "#3b82f6"};
-  }
 `;
 
 // ==================== FONCTIONS UTILITAIRES ====================
@@ -289,7 +218,7 @@ const ImagePreview = ({ image, alt, position }) => (
         objectFit: 'contain' 
       }} 
     />
-    <p className="mt-1 text-xs text-gray-600">
+    <p>
       {image.caption || 'Pas de légende'}
     </p>
   </ImagePreviewWrapper>
@@ -303,7 +232,7 @@ const TextFormatButtons = ({ onBold, onUnderline, onItalic, onSize, onCenter }) 
     <FormatButton onClick={() => onSize('12px')}>Petit</FormatButton>
     <FormatButton onClick={() => onSize('16px')}>Moyen</FormatButton>
     <FormatButton onClick={() => onSize('20px')}>Grand</FormatButton>
-    <FormatButton onClick={onCenter}>⧏⧐</FormatButton>
+    <FormatButton onClick={onCenter}>Centrer</FormatButton>
   </div>
 );
 
@@ -333,7 +262,6 @@ const QuestionPreview = ({
   handleOpenLinkEditor,
   questionnaire
 }) => {
-  const navigate = useNavigate();
   const questionId = path.join('-');
   const [isExpanded, setIsExpanded] = useState(true);
   const [showImage, setShowImage] = useState(null);
@@ -363,6 +291,9 @@ const QuestionPreview = ({
     return selectedOptions[question.id].includes(optionIndex);
   };
 
+  // Plusieurs réponses cochées ont des précisions : on rappelle à laquelle elles tiennent.
+  const severalDetailed = (question.options || []).filter((o, i) => o?.subQuestions?.length && isOptionSelected(i)).length > 1;
+
   const handleMouseEnter = (e, optionId) => {
     const rect = e.currentTarget.getBoundingClientRect();
     setImagePosition({
@@ -376,16 +307,23 @@ const QuestionPreview = ({
     setShowImage(null);
   };
 
+  const sheetsOf = (elementId) => questionnaireId && questionnaireLinks?.[elementId]?.map((link, index) => (
+    <SheetLink key={index} href={`/questionnaire/${questionnaireId}/link/${elementId}/${index}`} onClick={(e) => e.stopPropagation()}>
+      {link.title || `Fiche ${index + 1}`}
+    </SheetLink>
+  ));
+
   return (
     <div className="question-preview" style={{ width: '100%', maxWidth: '100%' }}>
-      <ModernQuestionCard>
-        <ModernQuestionHeader depth={depth}>
+      <ModernQuestionCard $depth={depth}>
+        <ModernQuestionHeader $depth={depth}>
           <span style={{ flexGrow: 1 }}>
             {question.text}
-            {question.important && <span style={{ color: '#ef4444', marginLeft: '0.5rem' }}>*</span>}
+            {question.isImportantToCheck && <span style={{ fontWeight: 400, marginLeft: '0.5rem' }}>(à ne pas oublier)</span>}
           </span>
           
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            {sheetsOf(questionId)}
             {showCRFields && toggleQuestionVisibility && (
               <button
                 onClick={(e) => {
@@ -397,8 +335,7 @@ const QuestionPreview = ({
                   background: 'none',
                   border: 'none',
                   cursor: 'pointer',
-                  color: hiddenQuestions[question.id] ? '#ef4444' : '#10b981'
-                }}
+                                  }}
               >
                 {hiddenQuestions[question.id] ? <EyeOff size={16} /> : <Eye size={16} />}
               </button>
@@ -410,7 +347,7 @@ const QuestionPreview = ({
                 onMouseEnter={(e) => handleMouseEnter(e, questionId)}
                 onMouseLeave={handleMouseLeave}
               >
-                <Camera size={18} className="text-blue-500" />
+                <Camera size={18} />
               </div>
             )}
             
@@ -493,16 +430,17 @@ const QuestionPreview = ({
 
             {/* OPTIONS AVEC STYLE MÉDICAL CLAIR */}
             {['single', 'multiple'].includes(question.type) && (
-              <div className="space-y-2">
+              <Answers $list={showCRFields}>
                 {question.options?.map((option, optionIndex) => {
                   if (!option) return null;
                   const optionId = `${questionId}-options-${optionIndex}`;
                   const checked = isOptionSelected(optionIndex);
 
                   return (
-                    <div key={option?.id || optionId}>
+                    <div key={option?.id || optionId} className="answer">
                       <ModernOptionCard
-                        checked={checked}
+                        $checked={checked}
+                        $list={showCRFields}
                         onClick={(e) => {
                           e.preventDefault();
                           handleOptionChange(optionIndex);
@@ -520,17 +458,7 @@ const QuestionPreview = ({
                         <span className="option-text">{option.text}</span>
                         
                         <div className="option-actions">
-                          {questionnaireLinks && questionnaireLinks[optionId]?.map((link, index) => (
-                            <LinkButton
-                              key={index}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(`/questionnaire/${questionnaireId}/link/${optionId}/${index}`);
-                              }}
-                            >
-                              {link.title || `Fiche ${index + 1}`}
-                            </LinkButton>
-                          ))}
+                          {sheetsOf(optionId)}
 
                           {option.image && (
                             <>
@@ -539,7 +467,7 @@ const QuestionPreview = ({
                                 onMouseEnter={(e) => handleMouseEnter(e, optionId)}
                                 onMouseLeave={handleMouseLeave}
                               >
-                                <Camera size={18} className="text-blue-500" />
+                                <Camera size={18} />
                               </div>
                               {showAddButton && (
                                 <button
@@ -547,7 +475,7 @@ const QuestionPreview = ({
                                     e.stopPropagation();
                                     onImageInsert(option.image);
                                   }}
-                                  className="text-blue-500 hover:text-blue-600"
+                                  aria-label="Insérer l'image dans le compte rendu"
                                 >
                                   <Plus size={16} />
                                 </button>
@@ -555,22 +483,25 @@ const QuestionPreview = ({
                             </>
                           )}
 
-                          <label className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={option.includeInConclusion || false}
-                              onChange={(e) => {
-                                if (typeof onOptionUpdate === 'function') {
-                                  onOptionUpdate([...path, 'options', optionIndex], {
-                                    ...option,
-                                    includeInConclusion: e.target.checked
-                                  });
-                                }
-                              }}
-                              className="w-4 h-4"
-                            />
-                            <span className="text-xs text-gray-500">Conclusion</span>
-                          </label>
+                          {/* Utile une fois la réponse cochée : c'est elle qui passe en conclusion. */}
+                          {(checked || showCRFields) && (
+                            <label className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={option.includeInConclusion || false}
+                                onChange={(e) => {
+                                  if (typeof onOptionUpdate === 'function') {
+                                    onOptionUpdate([...path, 'options', optionIndex], {
+                                      ...option,
+                                      includeInConclusion: e.target.checked
+                                    });
+                                  }
+                                }}
+                                className="w-4 h-4"
+                              />
+                              <span>Conclusion</span>
+                            </label>
+                          )}
                         </div>
                       </ModernOptionCard>
 
@@ -601,17 +532,8 @@ const QuestionPreview = ({
 
                       {/* SOUS-QUESTIONS */}
                       {isOptionSelected(optionIndex) && option?.subQuestions?.map((subQuestion, sqIndex) => (
-                        <div 
-                          key={subQuestion?.id || `${optionId}-sub-${sqIndex}`} 
-                          className="mt-3 overflow-hidden" 
-                          style={{ 
-                            marginLeft: '1.5rem',
-                            width: '100%',
-                            borderLeft: '3px solid #e5e7eb',
-                            paddingLeft: '1rem',
-                            maxWidth: 'calc(100% - 2.5rem)'
-                          }}
-                        >
+                        <Details key={subQuestion?.id || `${optionId}-sub-${sqIndex}`} $depth={depth} $list={showCRFields}>
+                          {severalDetailed && sqIndex === 0 && <small>{option.text}</small>}
                           <QuestionPreview
                             question={subQuestion}
                             path={[...path, 'options', optionIndex, 'subQuestions', sqIndex]}
@@ -636,12 +558,12 @@ const QuestionPreview = ({
                             handleOpenLinkEditor={handleOpenLinkEditor}
                             questionnaire={questionnaire}
                           />
-                        </div>
+                        </Details>
                       ))}
                     </div>
                   );
                 })}
-              </div>
+              </Answers>
             )}
 
             {/* CHAMP TEXTE LIBRE */}
@@ -649,7 +571,7 @@ const QuestionPreview = ({
               <FreeTextInput
                 value={freeTexts?.[question.id] || ''}
                 onChange={(e) => onFreeTextChange(question.id, e.target.value)}
-                placeholder="Votre réponse..."
+                aria-label={question.text}
               />
             )}
 
@@ -688,7 +610,7 @@ const QuestionPreview = ({
                 type="number"
                 value={freeTexts?.[question.id] || ''}
                 onChange={(e) => onFreeTextChange(question.id, e.target.value)}
-                placeholder="Votre réponse..."
+                aria-label={question.text}
               />
             )}
           </ModernQuestionContent>
@@ -730,50 +652,41 @@ const QuestionnairePreview = ({
 
   const currentQuestions = questions.filter(q => (q.page || 1) === currentPage);
   const maxPage = Math.max(...questions.map(q => q.page || 1), 1);
+  const pageName = (page) => questionnaire?.pageTitles?.[page] || `Page ${page}`;
 
   return (
     <PreviewWrapper>
       {/* NAVIGATION PAGES */}
-      <div className="flex justify-start gap-2 mb-6">
-        {[...Array(maxPage)].map((_, idx) => (
-          <div key={idx} className="relative">
-            <PageNavigationButton
-              isActive={currentPage === idx + 1}
-              onClick={() => setCurrentPage(idx + 1)}
-              onDoubleClick={() => setEditingPageTitle(idx + 1)}
-            >
-              {questionnaire?.pageTitles?.[idx + 1] || `Page ${idx + 1}`}
-            </PageNavigationButton>
-            {editingPageTitle === idx + 1 && setQuestionnaire && (
-              <div className="absolute z-10 top-full left-0 mt-1 w-48">
-                <PageTitleInput
-                  type="text"
-                  value={questionnaire?.pageTitles?.[idx + 1] || `Page ${idx + 1}`}
-                  onChange={(e) => {
-                    setQuestionnaire(prev => ({
-                      ...prev,
-                      pageTitles: {
-                        ...prev.pageTitles,
-                        [idx + 1]: e.target.value
-                      }
-                    }));
-                  }}
-                  onBlur={() => setEditingPageTitle(null)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === 'Escape') {
-                      setEditingPageTitle(null);
-                    }
-                  }}
-                  autoFocus
-                />
-              </div>
-            )}
+      {maxPage > 1 && (
+        <Pages>
+          <div role="group" aria-label="Pages du questionnaire">
+            {[...Array(maxPage)].map((_, idx) => (
+              <button key={idx} type="button" aria-pressed={currentPage === idx + 1} onClick={() => setCurrentPage(idx + 1)} onDoubleClick={() => setEditingPageTitle(idx + 1)}>
+                {pageName(idx + 1)}
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
+          {editingPageTitle && setQuestionnaire && (
+            <PageTitleInput
+              type="text"
+              aria-label="Nom de la page"
+              value={pageName(editingPageTitle)}
+              onChange={(e) => {
+                const { value } = e.target;
+                setQuestionnaire(prev => ({ ...prev, pageTitles: { ...prev.pageTitles, [editingPageTitle]: value } }), `page/${editingPageTitle}`);
+              }}
+              onBlur={() => setEditingPageTitle(null)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'Escape') setEditingPageTitle(null);
+              }}
+              autoFocus
+            />
+          )}
+        </Pages>
+      )}
 
       {/* QUESTIONS DE LA PAGE COURANTE */}
-      <div className="space-y-4">
+      <div>
         {currentQuestions.map((question, index) => (
           <QuestionPreview
             key={question?.id || index}

@@ -1,427 +1,101 @@
-import DifficultyRating from '../components/shared/DifficultyRating';
-// PublicCasesPage.js - VERSION AVEC UNIFIED FILTER SYSTEM ROBUSTE ET ICÔNES CERVEAUX
-import React, { useState, useEffect, useCallback } from 'react';
+// Cas partagés par les autres utilisateurs.
+import React, { useEffect, useState } from 'react';
+import styled from 'styled-components';
 import axios from '../utils/axiosConfig';
-import { TrendingUp, User, Eye, Copy, Plus } from 'lucide-react';
+import { LISTS } from '../utils/caseList';
+import { say } from '../components/shared/Dialogs';
+import LoadingSpinner from '../components/LoadingSpinner';
 import RatingStars from '../components/RatingStars';
+import CaseFilters, { useCaseFilters } from '../components/CaseFilters';
+import { CaseTile, Sheet } from '../components/CaseSheet';
+import { Actions, ListHead, Notice, Page, Pager, QuietButton, SearchField, plural } from '../components/shared/Page';
 
-// Import du nouveau système de filtres unifié
-import UnifiedFilterSystem from '../components/shared/UnifiedFilterSystem';
+const HERE = '/public-cases';
 
-// Import des composants partagés unifiés
-import {
-  UnifiedPageContainer,
-  PageHeader,
-  UnifiedPageTitle,
-  PageSubtitle,
-  SearchAndFiltersSection,
-  ViewOptions,
-  UnifiedSearchInput,
-  UnifiedCasesList,
-  UnifiedCaseCard,
-  UnifiedCaseImage,
-  UnifiedCaseContent,
-  UnifiedCaseHeader,
-  UnifiedCaseTitle,
-  UnifiedPopularityBadge,
-  UnifiedAuthorInfo,
-  UnifiedStatsContainer,
-  UnifiedStatItem,
-  UnifiedActionsContainer,
-  UnifiedActionButton,
-  UnifiedRatingSection,
-  UnifiedTagsContainer,
-  UnifiedTag,
-  UnifiedPaginationContainer,
-  UnifiedPaginationButton,
-  UnifiedPaginationInfo,
-  UnifiedEmptyState,
-  UnifiedLoadingMessage,
-  UnifiedErrorMessage
-} from '../components/shared/SharedCasesComponents';
+const TileActions = styled(Actions)`
+  margin: 0.15rem 0 0 -0.6rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  > span { padding-left: 0.6rem; }
+`;
 
-// ==================== COMPOSANT CARTE CAS PUBLIC ====================
-
-function PublicCaseCardComponent({ cas, showSpoilers, onCopyCase, caseRating, onRatingUpdate }) {
-  const getImageSrc = (cas) => {
-    if (cas.mainImage) return cas.mainImage;
-    if (cas.folders && cas.folders[0] && cas.folderMainImages && cas.folderMainImages[cas.folders[0]]) {
-      return cas.folderMainImages[cas.folders[0]];
-    }
-    return '/images/case-placeholder.svg';
-  };
-
-  const isPopular = cas.views > 100 || cas.copies > 20;
-
-  // Fonction pour obtenir le nom d'affichage de l'auteur
-  const getAuthorDisplayName = (cas) => {
-    if (!cas.author) return 'Auteur anonyme';
-    
-    // Si l'auteur est un objet avec des propriétés name ou email
-    if (typeof cas.author === 'object') {
-      return cas.author.name || cas.author.email || 'Auteur anonyme';
-    }
-    
-    // Si l'auteur est juste une chaîne de caractères
-    if (typeof cas.author === 'string') {
-      return cas.author;
-    }
-    
-    return 'Auteur anonyme';
-  };
-
-  return (
-    <UnifiedCaseCard to={`/radiology-viewer/${cas._id}`}>
-      <UnifiedCaseImage 
-        src={getImageSrc(cas)}
-        alt={cas.title || 'Cas médical'}
-        loading="lazy"
-        onError={(e) => {
-          e.target.src = '/images/case-placeholder.svg';
-        }}
-      />
-      <UnifiedCaseContent>
-        <UnifiedCaseHeader>
-          <UnifiedCaseTitle style={{ textAlign: 'center', width: '100%' }}>
-            {showSpoilers ? (cas.title || 'Cas sans titre') : '?'}
-          </UnifiedCaseTitle>
-          {isPopular && (
-            <UnifiedPopularityBadge>
-              <TrendingUp size={12} />
-              Populaire
-            </UnifiedPopularityBadge>
-          )}
-        </UnifiedCaseHeader>
-        
-        <DifficultyRating value={cas.difficulty || 0} />
-
-        <UnifiedAuthorInfo>
-          <User size={14} />
-          Par {getAuthorDisplayName(cas)}
-        </UnifiedAuthorInfo>
-
-        <UnifiedRatingSection>
-          <div onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}>
-            <RatingStars
-              itemId={cas._id}
-              itemType="case"
-              averageRating={caseRating.averageRating}
-              ratingsCount={caseRating.ratingsCount}
-              userRating={caseRating.userRating}
-              onRatingUpdate={(newRatingData) => onRatingUpdate(cas._id, newRatingData)}
-              size={14}
-              compact={true}
-            />
-          </div>
-        </UnifiedRatingSection>
-
-        <UnifiedStatsContainer>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <UnifiedStatItem>
-              <Eye size={14} />
-              {Number(cas.views) || 0} vues
-            </UnifiedStatItem>
-            <UnifiedStatItem>
-              <Copy size={14} />
-              {Number(cas.copies) || 0} copies
-            </UnifiedStatItem>
-          </div>
-          
-          <UnifiedActionsContainer>
-            <UnifiedActionButton
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onCopyCase(cas._id);
-              }}
-              title="Copier ce cas dans vos cas personnels"
-            >
-              <Plus size={16} />
-            </UnifiedActionButton>
-          </UnifiedActionsContainer>
-        </UnifiedStatsContainer>
-
-        {cas.tags && cas.tags.length > 0 && (
-          <UnifiedTagsContainer>
-            {cas.tags.map((tag, index) => (
-              <UnifiedTag key={index}>{tag}</UnifiedTag>
-            ))}
-          </UnifiedTagsContainer>
-        )}
-      </UnifiedCaseContent>
-    </UnifiedCaseCard>
-  );
-}
-
-// ==================== COMPOSANT PRINCIPAL ====================
+// Jamais l'adresse e-mail : elle n'a pas à être montrée aux autres.
+const authorOf = (cas) => {
+  if (typeof cas.author === 'string' && !cas.author.includes('@')) return cas.author;
+  return cas.author?.name || cas.author?.username || cas.user?.username || '';
+};
 
 function PublicCasesPage() {
-  // États
   const [cases, setCases] = useState([]);
-  const [filteredCases, setFilteredCases] = useState([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
-  const [itemsPerPage, setItemsPerPage] = useState(24);
-  const [columns, setColumns] = useState(4);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [difficultyFilter, setDifficultyFilter] = useState([1, 2, 3, 4, 5]);
-  const [tagFilter, setTagFilter] = useState([]);
-  const [allTags, setAllTags] = useState([]);
-  const [showSpoilers, setShowSpoilers] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [caseRatings, setCaseRatings] = useState({});
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState({});
+  const state = useCaseFilters(cases, HERE, authorOf);
 
-  // Récupération des cas publics
-  const fetchCases = useCallback(async (page = 1) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get(`/cases/public?page=${page}&limit=${itemsPerPage}`);
-      
-      if (response.data && Array.isArray(response.data.cases)) {
-        const cleanedCases = response.data.cases.map(cas => ({
-          ...cas,
-          averageRating: cas.averageRating ? Number(cas.averageRating) : 0,
-          ratingsCount: cas.ratingsCount ? Number(cas.ratingsCount) : 0,
-          views: Number(cas.views) || 0,
-          copies: Number(cas.copies) || 0
-        }));
-
-        setCases(cleanedCases);
-        setCurrentPage(response.data.currentPage || page);
-        setTotalPages(response.data.totalPages || 1);
-        
-        // Initialisation des ratings
-        const ratings = {};
-        cleanedCases.forEach(cas => {
-          ratings[cas._id] = {
-            averageRating: cas.averageRating || 0,
-            ratingsCount: cas.ratingsCount || 0,
-            userRating: cas.userRating || 0
-          };
-        });
-        setCaseRatings(ratings);
-        
-        // Extraction des tags uniques
-        const uniqueTags = [...new Set(
-          cleanedCases
-            .filter(cas => cas.tags && Array.isArray(cas.tags))
-            .flatMap(cas => cas.tags)
-        )];
-        setAllTags(uniqueTags);
-      } else {
-        setCases([]);
-        setTotalPages(1);
-        setAllTags([]);
-      }
-    } catch (error) {
-      console.error('Erreur lors du chargement des cas publics:', error);
-      setError('Erreur lors du chargement des cas publics. Veuillez réessayer.');
-      setCases([]);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [itemsPerPage]);
-
-  // Effet initial
   useEffect(() => {
-    fetchCases(currentPage);
-  }, [fetchCases, currentPage]);
+    let current = true;
+    axios.get(LISTS[HERE].url)
+      .then(({ data }) => { if (current) setCases(Array.isArray(data?.cases) ? data.cases : []); })
+      .catch((err) => {
+        console.error('Erreur lors du chargement des cas publics:', err);
+        if (current) setError('Impossible de charger les cas partagés. Recharge la page pour réessayer.');
+      })
+      .finally(() => { if (current) setIsLoading(false); });
+    return () => { current = false; };
+  }, []);
 
-  // Filtrage des cas
-  useEffect(() => {
-    let filtered = cases;
-
-    // Filtre par terme de recherche
-    if (searchTerm.trim()) {
-      const term = searchTerm.toLowerCase();
-      filtered = filtered.filter(cas => 
-        (cas.title && cas.title.toLowerCase().includes(term)) ||
-        (cas.tags && cas.tags.some(tag => tag.toLowerCase().includes(term))) ||
-        (cas.author && (
-          (typeof cas.author === 'object' && (
-            (cas.author.name && cas.author.name.toLowerCase().includes(term)) ||
-            (cas.author.email && cas.author.email.toLowerCase().includes(term))
-          )) ||
-          (typeof cas.author === 'string' && cas.author.toLowerCase().includes(term))
-        ))
-      );
-    }
-
-    // Filtre par difficulté
-    if (difficultyFilter.length > 0) {
-      filtered = filtered.filter(cas => 
-        difficultyFilter.includes(cas.difficulty || 1)
-      );
-    }
-
-    // Filtre par tags
-    if (tagFilter.length > 0) {
-      filtered = filtered.filter(cas =>
-        cas.tags && cas.tags.some(tag => tagFilter.includes(tag))
-      );
-    }
-
-    setFilteredCases(filtered);
-  }, [cases, searchTerm, difficultyFilter, tagFilter]);
-
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages) {
-      setCurrentPage(newPage);
-      fetchCases(newPage);
-    }
-  };
-
-
-  // Fonctions pour la gestion des cas
-  const handleCopyCase = async (caseId) => {
+  const copy = async (id) => {
     try {
-      await axios.post(`/cases/${caseId}/copy`);
-      alert('Cas copié avec succès dans vos cas personnels !');
-      
-      // Mise à jour du compteur de copies
-      setCases(prevCases => 
-        prevCases.map(cas => 
-          cas._id === caseId 
-            ? { ...cas, copies: (Number(cas.copies) || 0) + 1 }
-            : cas
-        )
-      );
-    } catch (error) {
-      console.error('Erreur lors de la copie du cas:', error);
-      alert('Erreur lors de la copie du cas. Veuillez réessayer.');
+      await axios.post(`/cases/${id}/copy`);
+      setCopied((prev) => ({ ...prev, [id]: true }));
+    } catch (err) {
+      console.error('Erreur lors de la copie du cas:', err);
+      say("Le cas n'a pas pu être copié. Réessaie.", { error: true });
     }
   };
 
-  const handleRatingUpdate = (caseId, newRatingData) => {
-    setCaseRatings(prev => ({
-      ...prev,
-      [caseId]: newRatingData
-    }));
-  };
+  const updateRating = (id, rating) => setCases((list) => list.map((c) => (c._id === id ? { ...c, ...rating } : c)));
 
-  // Configuration des filtres pour UnifiedFilterSystem
-  const filtersConfig = [
-    {
-      key: 'difficulty',
-      title: 'Difficulté',
-      icon: '🧠',
-      options: ['1 cerveau', '2 cerveaux', '3 cerveaux', '4 cerveaux', '5 cerveaux'],
-      selectedValues: difficultyFilter.map(d => `${d} cerveau${d > 1 ? 'x' : ''}`),
-      onChange: (selectedLabels) => {
-        const difficulties = selectedLabels.map(label => {
-          const match = label.match(/(\d+)/);
-          return match ? parseInt(match[1]) : 1;
-        });
-        setDifficultyFilter(difficulties);
-      }
-    }
-  ];
-
-  // Ajouter le filtre tags seulement s'il y a des tags disponibles
-  if (allTags.length > 0) {
-    filtersConfig.push({
-      key: 'tags',
-      title: 'Tags',
-      icon: '🏷️',
-      options: allTags,
-      selectedValues: tagFilter,
-      onChange: setTagFilter
-    });
-  }
-
-  // Rendu du composant
   return (
-    <UnifiedPageContainer>
-      <PageHeader>
-        <UnifiedPageTitle>Cas cliniques publics</UnifiedPageTitle>
-        <PageSubtitle>Explorez les cas partagés par la communauté</PageSubtitle>
-      </PageHeader>
+    <Page>
+      <ListHead
+        title="Cas partagés"
+        search={<SearchField label="Rechercher un cas ou un auteur" value={state.search} onChange={state.setSearch} />}
+        filters={<CaseFilters state={state} />}
+        count={!isLoading && !error && plural(state.filtered.length, 'cas', 'cas')}
+      />
 
-      <SearchAndFiltersSection>
-        <UnifiedSearchInput
-          type="text"
-          placeholder="Rechercher dans les cas publics (titre, tags, auteur...)"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
-
-        <UnifiedFilterSystem
-          filters={filtersConfig}
-          showSpoilerButton={true}
-          spoilerState={showSpoilers}
-          onSpoilerToggle={() => setShowSpoilers(!showSpoilers)}
-          spoilerLabels={{ show: 'Voir titres', hide: 'Masquer titres' }}
-        />
-
-        <ViewOptions>
-          <label htmlFor="columns">Colonnes :</label>
-          <select id="columns" value={columns} onChange={(e) => setColumns(Number(e.target.value))}>
-            {[2, 3, 4, 5, 6].map((n) => (
-              <option key={n} value={n}>{n}</option>
-            ))}
-          </select>
-        </ViewOptions>
-      </SearchAndFiltersSection>
-
-      {/* Contenu principal */}
-      {isLoading ? (
-        <UnifiedLoadingMessage>
-          Chargement des cas publics...
-        </UnifiedLoadingMessage>
-      ) : error ? (
-        <UnifiedErrorMessage>
-          {error}
-        </UnifiedErrorMessage>
-      ) : filteredCases.length === 0 ? (
-        <UnifiedEmptyState>
-          <h3>Aucun cas public trouvé</h3>
-          <p>Essayez de modifier vos critères de recherche ou de filtrage.</p>
-        </UnifiedEmptyState>
+      {isLoading ? <LoadingSpinner /> : error ? <Notice error>{error}</Notice> : state.filtered.length === 0 ? (
+        <Notice title="Aucun cas">
+          {state.isFiltering
+            ? 'Aucun cas ne correspond. Retire un filtre ou raccourcis la recherche.'
+            : "Personne n'a encore partagé de cas."}
+        </Notice>
       ) : (
         <>
-          <UnifiedCasesList $columns={columns}>
-            {filteredCases.map((cas) => (
-              <PublicCaseCardComponent
-                key={cas._id} 
-                cas={cas} 
-                showSpoilers={showSpoilers}
-                onCopyCase={handleCopyCase}
-                caseRating={caseRatings[cas._id] || { averageRating: 0, ratingsCount: 0, userRating: 0 }}
-                onRatingUpdate={handleRatingUpdate}
-              />
+          <Sheet $size={state.size}>
+            {state.shown.map((cas) => (
+              <CaseTile key={cas._id} cas={cas} title={state.titleOf(cas)} shared={false}>
+                <p>{[authorOf(cas) && `Par ${authorOf(cas)}`, Number(cas.views) > 0 && plural(Number(cas.views), 'vue')].filter(Boolean).join(', ')}</p>
+                <TileActions>
+                  <QuietButton onClick={() => copy(cas._id)} disabled={copied[cas._id]}>{copied[cas._id] ? 'Ajouté à mes cas' : 'Copier dans mes cas'}</QuietButton>
+                  <RatingStars
+                    itemId={cas._id}
+                    itemType="case"
+                    averageRating={Number(cas.averageRating) || 0}
+                    ratingsCount={Number(cas.ratingsCount) || 0}
+                    userRating={cas.userRating || null}
+                    onRatingUpdate={(rating) => updateRating(cas._id, rating)}
+                  />
+                </TileActions>
+              </CaseTile>
             ))}
-          </UnifiedCasesList>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <UnifiedPaginationContainer>
-              <UnifiedPaginationButton 
-                onClick={() => handlePageChange(currentPage - 1)} 
-                disabled={currentPage === 1}
-              >
-                ← Précédent
-              </UnifiedPaginationButton>
-              
-              <UnifiedPaginationInfo>
-                Page {currentPage} sur {totalPages} • {filteredCases.length} cas
-              </UnifiedPaginationInfo>
-              
-              <UnifiedPaginationButton 
-                onClick={() => handlePageChange(currentPage + 1)} 
-                disabled={currentPage === totalPages}
-              >
-                Suivant →
-              </UnifiedPaginationButton>
-            </UnifiedPaginationContainer>
-          )}
+          </Sheet>
+          <Pager page={state.page} total={state.totalPages} onChange={state.setPage} />
         </>
       )}
-    </UnifiedPageContainer>
+    </Page>
   );
 }
 

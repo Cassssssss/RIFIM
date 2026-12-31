@@ -46,9 +46,9 @@ export default function ViewerTools({ annotations, needsScale, negative, onNegat
   return (
     <div className={styles.tools}>
       <button ref={triggerRef} type="button" className={styles.settingsButton} aria-expanded={open} aria-controls="viewer-tools"
-        aria-pressed={Boolean(tool)} aria-label="Outils" title="Outils : mesurer, annoter…" onClick={() => setOpen(!open)}>
+        aria-pressed={Boolean(tool)} title="Outils : mesurer, annoter…" onClick={() => setOpen(!open)}>
         <TriggerIcon size={16} aria-hidden="true" />
-        <span className={styles.sizeLabel}>{tool ? TOOLS[tool].label : 'Outils'}</span>
+        {tool ? TOOLS[tool].label : 'Outils'}
       </button>
       {open && (
         <section ref={panelRef} id="viewer-tools" className={`${styles.sensitivityPanel} ${styles.toolsPanel}`} aria-label="Outils du viewer">

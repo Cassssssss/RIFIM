@@ -1,5 +1,23 @@
 const mongoose = require('mongoose');
 
+// Image d'exemple : l'adresse, ce qu'elle montre et d'où elle vient.
+const ImageSchema = new mongoose.Schema({
+  url: { type: String, default: '' },
+  caption: { type: String, default: '' },
+  credit: { type: String, default: '' },   // Auteurs, revue, année
+  license: { type: String, default: '' },  // Ex. « CC BY 4.0 »
+  source: { type: String, default: '' }    // Lien vers l'article
+}, { _id: false });
+
+// Version d'un protocole (rapide, idéale…). Les séquences disent à quelles
+// versions elles appartiennent ; sans version, le protocole n'en a qu'une.
+const VersionSchema = new mongoose.Schema({
+  id: { type: String, required: true },
+  name: { type: String, default: '' },
+  useWhen: { type: String, default: '' },
+  basedOn: { type: String, default: '' }   // Étude ou recommandation dont vient cette version
+}, { _id: false });
+
 // Schéma pour une séquence ou temps d'acquisition
 const SequenceSchema = new mongoose.Schema({
   id: {
@@ -31,6 +49,18 @@ const SequenceSchema = new mongoose.Schema({
   duration: {
     type: String, // Durée estimée (ex: "3min 30s")
     default: ''
+  },
+  onlyIf: {
+    type: String, // Séquence facultative : dans quel cas la faire. Vide : pour tout le monde
+    default: ''
+  },
+  versions: {
+    type: [String], // Identifiants des versions qui comprennent cette séquence
+    default: []
+  },
+  images: {
+    type: [ImageSchema],
+    default: []
   }
 });
 
@@ -126,6 +156,13 @@ const ProtocolSchema = new mongoose.Schema({
   
   // Séquences/Temps d'acquisition avec justifications
   sequences: [SequenceSchema],
+
+  // Versions du protocole, de la plus courte à la plus complète
+  versions: {
+    type: [VersionSchema],
+    default: []
+  },
+  defaultVersion: { type: String, default: '' }, // Version affichée d'abord. Vide : choisie toute seule
   
   // Paramètres d'acquisition généraux
   acquisitionParameters: AcquisitionParametersSchema,
@@ -258,33 +295,38 @@ ProtocolSchema.index({ ratingsCount: -1 }); // Index pour trier par popularité
 ProtocolSchema.index({ title: 'text', description: 'text', indication: 'text' });
 ProtocolSchema.index({ 'ratings.user': 1 }); // Index pour vérifier si un utilisateur a déjà noté
 
-// Méthode pour calculer la durée totale automatiquement
+// Lit « 3min 30s », « 3 min 30 », « 45 s » ou « 1h10 » et renvoie des minutes.
+const parseMinutes = (text) => {
+  const value = String(text || '').toLowerCase();
+  const hours = value.match(/(\d+)\s*h/);
+  const minutes = value.match(/(\d+)\s*min/) || value.match(/h\s*(\d+)/) || value.match(/^\s*(\d+)\s*$/);
+  const seconds = value.match(/min\s*(\d+)/) || value.match(/(\d+)\s*s/);
+  return (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0) + (seconds ? Number(seconds[1]) / 60 : 0);
+};
+
+const formatMinutes = (total) => {
+  const rounded = Math.round(total);
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (hours === 0) return `${minutes}min`;
+  return `${hours}h${minutes > 0 ? ` ${minutes}min` : ''}`;
+};
+
+// Durée totale. Avec plusieurs versions : de la plus courte à la plus longue.
 ProtocolSchema.methods.calculateTotalDuration = function() {
-  let totalMinutes = 0;
-  
-  this.sequences.forEach(sequence => {
-    if (sequence.duration) {
-      // Parse duration like "3min 30s" or "5min"
-      const durationMatch = sequence.duration.match(/(\d+)min(?:\s*(\d+)s)?/);
-      if (durationMatch) {
-        totalMinutes += parseInt(durationMatch[1]);
-        if (durationMatch[2]) {
-          totalMinutes += parseInt(durationMatch[2]) / 60;
-        }
-      }
-    }
-  });
-  
-  if (totalMinutes === 0) return 'Non spécifiée';
-  
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = Math.round(totalMinutes % 60);
-  
-  if (hours > 0) {
-    return `${hours}h ${minutes > 0 ? minutes + 'min' : ''}`;
-  } else {
-    return `${minutes}min`;
+  const sum = (sequences) => sequences.reduce((total, sequence) => total + (sequence.onlyIf ? 0 : parseMinutes(sequence.duration)), 0);
+
+  if (this.versions && this.versions.length > 0) {
+    const totals = this.versions
+      .map((version) => sum(this.sequences.filter((sequence) => sequence.versions.includes(version.id))))
+      .filter((total) => total > 0);
+    if (totals.length === 0) return 'Non spécifiée';
+    const [min, max] = [Math.min(...totals), Math.max(...totals)].map(Math.round);
+    return min === max ? formatMinutes(max) : `${formatMinutes(min)} à ${formatMinutes(max)}`;
   }
+
+  const total = sum(this.sequences);
+  return total === 0 ? 'Non spécifiée' : formatMinutes(total);
 };
 
 // Méthode pour recalculer les statistiques de notation

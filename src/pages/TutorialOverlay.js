@@ -1,161 +1,60 @@
-import React, { useState, useRef, useEffect } from 'react';
+// Guide pas à pas : une capture, son explication, et deux boutons.
+import React, { useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Actions, PrimaryButton, QuietButton } from '../components/shared/Page';
 
-const OverlayContainer = styled.div`
+const Scrim = styled.div`
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(0, 0, 0, 0.7);
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  z-index: 1000;
-`;
-
-const TutorialContent = styled.div`
-  background-color: white;
-  padding: 2rem;
-  border-radius: 8px;
-  max-width: 80%;
-  max-height: 80%;
+  inset: 0;
+  z-index: 1300;
   overflow-y: auto;
-  position: relative;
+  padding: clamp(0rem, 4vw, 3rem);
+  background: ${({ theme }) => theme.shadowStrong};
 `;
 
-const Image = styled.img`
-  max-width: 100%;
-  height: auto;
-  margin-bottom: 1rem;
+const Sheet = styled.div`
+  max-width: 900px;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2rem);
+  border-radius: ${({ theme }) => theme.radii.sheet};
+  background: ${({ theme }) => theme.background};
+  color: ${({ theme }) => theme.text};
+  img { display: block; width: 100%; height: auto; border: 1px solid ${({ theme }) => theme.border}; border-radius: ${({ theme }) => theme.radii.lg}; }
+  h2 { margin: 0 0 0.75rem; font-size: 1.25rem; }
+  p { max-width: 68ch; margin: 1rem 0; }
+  button { align-self: center; }
 `;
 
-const CloseButton = styled.button`
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  background: none;
-  border: none;
-  font-size: 1.5rem;
-  cursor: pointer;
-  color: ${props => props.theme.primary};
-`;
+function TutorialOverlay({ steps, onClose }) {
+  const [current, setCurrent] = useState(0);
+  const sheet = useRef(null);
+  const last = current === steps.length - 1;
+  const step = steps[current];
 
-const NavigationButtons = styled.div`
-  display: flex;
-  justify-content: space-between;
-  margin-top: 1rem;
-`;
-
-const NavButton = styled.button`
-  background-color: ${props => props.theme.primary};
-  color: white;
-  border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  transition: background-color 0.3s ease;
-
-  &:hover {
-    background-color: ${props => props.theme.secondary};
-  }
-
-  &:disabled {
-    background-color: #ccc;
-    cursor: not-allowed;
-  }
-`;
-
-const StepIndicator = styled.p`
-  text-align: center;
-  margin-top: 1rem;
-  font-weight: bold;
-`;
-
-const ImagesContainer = styled.div`
-  display: flex;
-  justify-content: center;
-  gap: 1rem;
-  margin-bottom: 1rem;
-`;
-
-const StepImage = styled.img`
-  max-width: 45%;
-  height: auto;
-`;
-
-const TutorialOverlay = ({ steps, onClose }) => {
-    const [currentStep, setCurrentStep] = useState(0);
-    const contentRef = useRef(null);
-  
-    const nextStep = () => {
-      if (currentStep < steps.length - 1) {
-        setCurrentStep(prevStep => prevStep + 1);
-      } else {
-        onClose();
-      }
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'ArrowRight') setCurrent((n) => Math.min(n + 1, steps.length - 1));
+      if (event.key === 'ArrowLeft') setCurrent((n) => Math.max(n - 1, 0));
     };
-  
-    const prevStep = () => {
-      if (currentStep > 0) {
-        setCurrentStep(prevStep => prevStep - 1);
-      }
-    };
-  
-    const handleClickOutside = (event) => {
-      if (contentRef.current && !contentRef.current.contains(event.target)) {
-        onClose();
-      }
-    };
-  
-    useEffect(() => {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => {
-        document.removeEventListener('mousedown', handleClickOutside);
-      };
-    }, []);
-  
-    useEffect(() => {
-      const handleKeyDown = (event) => {
-        if (event.key === 'ArrowRight') {
-          nextStep();
-        } else if (event.key === 'ArrowLeft') {
-          prevStep();
-        }
-      };
-  
-      document.addEventListener('keydown', handleKeyDown);
-  
-      return () => {
-        document.removeEventListener('keydown', handleKeyDown);
-      };
-    }, [currentStep]);
-  
-    return (
-      <OverlayContainer>
-        <TutorialContent ref={contentRef} tabIndex="0">
-          <CloseButton onClick={onClose}>&times;</CloseButton>
-          <Image src={steps[currentStep].image} alt={`Étape ${currentStep + 1}`} />
-          <div>{steps[currentStep].description}</div>
-          <StepIndicator>
-            Étape {currentStep + 1} sur {steps.length}
-          </StepIndicator>
-          <NavigationButtons>
-            <NavButton onClick={prevStep} disabled={currentStep === 0}>
-              <ChevronLeft size={16} style={{ marginRight: '5px' }} />
-              Précédent
-            </NavButton>
-            <NavButton onClick={nextStep}>
-              {currentStep === steps.length - 1 ? 'Terminer' : 'Suivant'}
-              {currentStep < steps.length - 1 && <ChevronRight size={16} style={{ marginLeft: '5px' }} />}
-            </NavButton>
-          </NavigationButtons>
-        </TutorialContent>
-      </OverlayContainer>
-    );
-  };
-  
-  export default TutorialOverlay;
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [onClose, steps.length]);
+
+  return (
+    <Scrim onMouseDown={(e) => { if (!sheet.current?.contains(e.target)) onClose(); }}>
+      <Sheet ref={sheet} role="dialog" aria-modal="true" aria-label="Guide pas à pas">
+        <h2>{current + 1}. {step.title}</h2>
+        {step.image && <img src={step.image} alt={`Capture d'écran : ${step.title}`} />}
+        <p>{step.description}</p>
+        <Actions>
+          <PrimaryButton autoFocus onClick={() => (last ? onClose() : setCurrent(current + 1))}>{last ? 'Terminer' : 'Étape suivante'}</PrimaryButton>
+          {current > 0 && <QuietButton onClick={() => setCurrent(current - 1)}>Étape précédente</QuietButton>}
+          {!last && <QuietButton onClick={onClose}>Fermer</QuietButton>}
+        </Actions>
+      </Sheet>
+    </Scrim>
+  );
+}
+
+export default TutorialOverlay;

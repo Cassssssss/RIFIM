@@ -1,10 +1,13 @@
-import { pageHeading, pageLayout, pageTitle, primaryControl } from './shared/designSystem';
+import LoadingSpinner from './LoadingSpinner';
+import ErrorMessage from './ErrorMessage';
+import { say } from './shared/Dialogs';
+import useUnsaved from '../utils/unsaved';
+import { fillLayout, lede, pageHeading, pageLayout, pageTitle, primaryControl, reportPanel, reportText } from './shared/designSystem';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import axios from '../utils/axiosConfig';
+import cleanHtml from '../utils/cleanHtml';
 import QuestionnairePreview from './QuestionnairePreview';
-import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
 import set from 'lodash/set';
 import styled from 'styled-components';
 
@@ -14,90 +17,20 @@ const ModernPageContainer = styled.div`
 
 const PageHeader = styled.div`
   ${pageHeading}
+  > p { ${lede} }
 `;
 
 const ModernCard = styled.div`
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 16px;
-  box-shadow: 0 4px 24px ${props => props.theme.shadow};
-  padding: 2rem;
-
-  @media (max-width: 768px) {
-    padding: 1.5rem;
-    border-radius: ${props => props.theme.radii.card};
-  }
+  min-width: 0;
 `;
 
 const ModernTitle = styled.h1`
   ${pageTitle}
 `;
 
-const ContentWrapper = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 550px;
-  gap: 2rem;
-  align-items: start;
-
-  @media (max-width: 1200px) {
-    grid-template-columns: 1fr 450px;
-    gap: 1.5rem;
-  }
-
-  @media (max-width: 1024px) {
-    grid-template-columns: 1fr;
-    gap: 1.5rem;
-  }
-`;
-
-const PreviewSection = styled.div`
-  flex: 2;
-  min-width: 0;
-
-  @media (min-width: 1024px) {
-    position: sticky;
-    top: 80px;
-    align-self: flex-start;
-    max-height: calc(100vh - 100px);
-    overflow-y: auto;
-  }
-`;
-
-const PreviewCard = styled.div`
-  background-color: ${props => props.theme.card};
-  border: 2px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  padding: 1.5rem;
-  box-shadow: 0 4px 12px ${props => props.theme.shadow};
-`;
-
-const PreviewTitle = styled.h3`
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: ${props => props.theme.primary};
-  margin-bottom: 1rem;
-  border-bottom: 2px solid ${props => props.theme.primary};
-  padding-bottom: 0.5rem;
-`;
-
-const PreviewContent = styled.div`
-  background-color: ${props => props.theme.background};
-  border: 1px solid ${props => props.theme.borderLight};
-  border-radius: 8px;
-  padding: 1rem;
-  min-height: 300px;
-  max-height: 500px;
-  overflow-y: auto;
-  font-family: 'Calibri', sans-serif;
-  font-size: 1rem;
-  line-height: 1.6;
-  white-space: pre-wrap;
-
-  &:focus {
-    outline: 2px solid ${props => props.theme.primary};
-    outline-offset: 2px;
-  }
-`;
+const ContentWrapper = styled.div`${fillLayout}`;
+const PreviewSection = styled.section`${reportPanel}`;
+const PreviewContent = styled.div`${reportText}`;
 
 const SaveButton = styled.button`
   ${primaryControl}
@@ -108,7 +41,6 @@ const SaveButton = styled.button`
 
 const QuestionnaireCRPage = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
   const [questionnaire, setQuestionnaire] = useState(null);
   const [selectedOptions, setSelectedOptions] = useState({});
   const [crTexts, setCRTexts] = useState({});
@@ -116,12 +48,14 @@ const QuestionnaireCRPage = () => {
   const [hiddenQuestions, setHiddenQuestions] = useState({});
   const [editableCR, setEditableCR] = useState('');
   const crRef = useRef(null);
+  const [written, setWritten] = useState(false);
+  const [missing, setMissing] = useState(false);
+  useUnsaved(written);
 
   const fetchQuestionnaire = useCallback(async () => {
     try {
       const response = await axios.get(`/questionnaires/${id}`);
       const loadedQuestionnaire = response.data;
-      console.log("Questionnaire chargé:", loadedQuestionnaire);
       setQuestionnaire(loadedQuestionnaire);
       setSelectedOptions(loadedQuestionnaire.selectedOptions || {});
       setCRTexts(loadedQuestionnaire.crData?.crTexts || {});
@@ -129,6 +63,7 @@ const QuestionnaireCRPage = () => {
       setHiddenQuestions(loadedQuestionnaire.hiddenQuestions || {});
     } catch (error) {
       console.error('Erreur lors du chargement du questionnaire:', error);
+      setMissing(true);
     }
   }, [id]);
 
@@ -227,6 +162,7 @@ const QuestionnaireCRPage = () => {
   }, [generateCR]);
 
   const handleCRTextChange = useCallback((questionId, optionIndex, text) => {
+    setWritten(true);
     setCRTexts(prev => {
       const newCRTexts = {
         ...prev,
@@ -241,6 +177,7 @@ const QuestionnaireCRPage = () => {
   }, [generateCR]);
 
   const handleFreeTextChange = useCallback((questionId, value) => {
+    setWritten(true);
     setFreeTexts(prev => ({ ...prev, [questionId]: value }));
   }, []);
 
@@ -265,6 +202,7 @@ const QuestionnaireCRPage = () => {
   }, []);
 
   const handleOptionUpdate = useCallback((path, updatedOption) => {
+    setWritten(true);
     setQuestionnaire(prev => {
       if (!prev) return prev;
   
@@ -297,27 +235,31 @@ const QuestionnaireCRPage = () => {
       
       if (response.data) {
         setQuestionnaire(response.data);
-        alert('Questionnaire sauvegardé avec succès!');
+        setWritten(false);
+        say('Phrases enregistrées.');
       }
     } catch (error) {
       console.error('Erreur lors de la sauvegarde:', error);
-      alert('Erreur lors de la sauvegarde. Veuillez réessayer.');
+      if (![401, 500].includes(error.response?.status)) say("Les phrases n'ont pas pu être enregistrées. Réessaie.", { error: true });
     }
   }, [questionnaire, selectedOptions, crTexts, freeTexts, hiddenQuestions, id]);
 
   const toggleQuestionVisibility = useCallback((questionId) => {
+    setWritten(true);
     setHiddenQuestions(prev => ({
       ...prev,
       [questionId]: !prev[questionId]
     }));
   }, []);
 
-  if (!questionnaire) return <div>Chargement...</div>;
+  if (missing) return <ErrorMessage message="Impossible d'ouvrir ce questionnaire. Il a peut-être été supprimé, ou il n'est pas à toi." />;
+  if (!questionnaire) return <LoadingSpinner />;
 
  return (
   <ModernPageContainer>
     <PageHeader>
       <ModernTitle>{questionnaire?.title || "Compte rendu"}</ModernTitle>
+      <p>Coche une réponse pour écrire la phrase qu'elle ajoute au compte rendu.</p>
     </PageHeader>
 
     <ContentWrapper>
@@ -343,18 +285,16 @@ const QuestionnaireCRPage = () => {
       </ModernCard>
 
       <PreviewSection>
-        <PreviewCard>
-          <PreviewTitle>📋 Aperçu du Compte-Rendu</PreviewTitle>
+          <h2>Compte rendu obtenu</h2>
           <PreviewContent
             ref={crRef}
             contentEditable={true}
             onBlur={(e) => setEditableCR(e.target.innerHTML)}
-            dangerouslySetInnerHTML={{ __html: editableCR }}
+            dangerouslySetInnerHTML={{ __html: cleanHtml(editableCR) }}
           />
           <SaveButton onClick={handleSave}>
-            💾 Enregistrer
+            Enregistrer
           </SaveButton>
-        </PreviewCard>
       </PreviewSection>
     </ContentWrapper>
   </ModernPageContainer>

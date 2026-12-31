@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { describeMark, distance, TOOLS } from '../utils/marks';
+import { endGesture, startGesture, TOOL_CURSORS } from './ViewerCursors';
 import styles from './RadiologyViewer.module.css';
 
 const CLICK_DISTANCE = 4; // en pixels d'écran : en dessous, on a cliqué sans glisser
@@ -147,6 +148,7 @@ export default function MarksLayer({ elementRef, image, view, slice, marks, toIm
   }, [tool, folder, fixed, index]);
   useEffect(() => {
     setAsking(null);
+    if (grip.current) endGesture();
     grip.current = null;
   }, [folder, fixed, index]);
 
@@ -221,6 +223,7 @@ export default function MarksLayer({ elementRef, image, view, slice, marks, toIm
     const at = pointer(event);
     if (gripped) {
       grip.current = { id: gripped.mark, point: gripped.point, last: at };
+      startGesture('pan');
       return;
     }
     if (blocked) return;
@@ -231,6 +234,7 @@ export default function MarksLayer({ elementRef, image, view, slice, marks, toIm
   };
 
   const release = (event) => {
+    if (grip.current) endGesture();
     grip.current = null;
     if (!press.current || !draft) return;
     const { starts, x, y } = press.current;
@@ -284,13 +288,12 @@ export default function MarksLayer({ elementRef, image, view, slice, marks, toIm
     <div
       ref={layerRef}
       className={`${styles.marks} ${tool ? styles.marksActive : ''}`}
-      style={blocked ? { cursor: 'not-allowed' } : undefined}
+      style={tool ? { cursor: blocked ? 'not-allowed' : TOOL_CURSORS[tool] } : undefined}
       title={blocked ? "L'échelle se règle sur les images d'origine d'une séquence en JPG" : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={release}
-      onDoubleClick={(event) => event.stopPropagation()} // deux clics sur une mesure n'agrandissent pas la vue
-      onPointerCancel={() => { press.current = null; grip.current = null; setDraft(null); }}
+      onPointerCancel={() => { if (grip.current) endGesture(); press.current = null; grip.current = null; setDraft(null); }}
       onMouseDown={(event) => {
         // Même règle pour la visionneuse, qui écoute la souris et non le pointeur.
         if (event.button === 0 && !event.shiftKey && (tool || event.target.closest('[data-mark], button, input'))) event.stopPropagation();

@@ -4,7 +4,7 @@ import styled, { css } from 'styled-components';
 import { Tooltip } from 'react-tooltip';
 import { AlertTriangle, Eraser, FolderUp, GripVertical, Info, Scissors, Trash2, Undo2, Upload } from 'lucide-react';
 import axios from '../utils/axiosConfig';
-import { control, dangerControl, primaryControl, quietControl, surface } from './shared/designSystem';
+import { control, dangerControl, field, primaryControl, quietControl, sectionTitle } from './shared/designSystem';
 import { buildSeries, cleanName, createSeries, filesFromDrop, filesFromInput, uniqueNames } from '../utils/caseImport';
 import { readFiles, renderForUpload, renderItem, renderToFile } from '../utils/dicomImage';
 import { WINDOWS } from '../utils/windowing';
@@ -30,10 +30,7 @@ const HELP = {
 // ==================== STYLES ====================
 
 const Panel = styled.section`
-  ${surface}
-  margin-bottom: 2rem;
-  padding: 1.5rem;
-  h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+  h2 { ${sectionTitle} }
   /* Le style mobile global retire l'apparence des champs, donc aussi les coches. */
   input[type='checkbox'], input[type='radio'], input[type='range'] {
     appearance: auto;
@@ -48,23 +45,19 @@ const Panel = styled.section`
 const DropZone = styled.div`
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.6rem;
-  padding: 2.25rem 1rem;
-  border: 1.5px dashed ${({ theme, $active }) => ($active ? theme.primary : theme.border)};
-  border-radius: 10px;
-  background: ${({ theme, $active }) => ($active ? theme.infoLight : theme.cardSecondary)};
-  text-align: center;
-  transition: border-color 150ms ease, background-color 150ms ease;
-  > svg { color: ${({ theme }) => theme.primary}; }
-  strong { font-size: 1.05rem; font-weight: 600; }
+  padding: 1.75rem;
+  border: 2px dashed ${({ theme, $active }) => ($active ? theme.primary : theme.borderControl)};
+  border-radius: ${({ theme }) => theme.radii.sheet};
+  background: ${({ theme, $active }) => ($active ? theme.selected : theme.backgroundSecondary)};
+  > svg { display: none; }
+  strong { font-size: 1.125rem; }
 `;
 
 const Hint = styled.p`
   margin: 0;
   color: ${({ theme }) => theme.textSecondary};
-  font-size: 0.85rem;
-  line-height: 1.5;
 `;
 
 const Row = styled.div`
@@ -79,20 +72,15 @@ const Primary = styled.button`${primaryControl}`;
 const Quiet = styled.button`${quietControl}`;
 const Danger = styled.button`${dangerControl}`;
 const FileLabel = styled.label`
-  ${control}
+  ${({ $main }) => ($main ? primaryControl : control)}
   input { position: absolute; width: 1px; height: 1px; opacity: 0; }
   &:focus-within { outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 3px; }
 `;
 
 const fieldStyle = css`
+  ${field}
+  width: auto;
   min-width: 0;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid ${({ theme }) => theme.border};
-  border-radius: 7px;
-  background: ${({ theme }) => theme.inputBackground || theme.background};
-  color: ${({ theme }) => theme.text};
-  font: inherit;
-  font-size: 0.875rem;
   &:focus-visible { outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 1px; }
 `;
 const Field = styled.input`${fieldStyle}`;
@@ -130,10 +118,10 @@ const HelpBubble = styled(Tooltip)`
     width: max-content;
     max-width: min(300px, calc(100vw - 24px));
     padding: 0.6rem 0.75rem;
-    border-radius: 8px;
+    border-radius: ${({ theme }) => theme.radii.md};
     background: ${({ theme }) => theme.text};
     color: ${({ theme }) => theme.card};
-    font-size: 0.8rem;
+    font-size: 0.9375rem;
     font-weight: 400;
     line-height: 1.45;
     text-align: left;
@@ -145,13 +133,12 @@ const Notice = styled.div`
   align-items: flex-start;
   gap: 0.5rem;
   margin-top: 0.9rem;
-  padding: 0.6rem 0.8rem;
-  border-radius: 8px;
-  background: ${({ theme, $tone }) => ({ error: theme.errorLight, warning: theme.warningLight }[$tone] || theme.cardSecondary)};
-  color: ${({ theme }) => theme.text};
-  font-size: 0.85rem;
-  line-height: 1.45;
-  svg { flex-shrink: 0; margin-top: 0.15rem; }
+  max-width: 76ch;
+  padding: 0.7rem 0.9rem;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme, $tone }) => ($tone === 'error' ? theme.errorLight : theme.backgroundSecondary)};
+  color: ${({ theme, $tone }) => ({ error: theme.error, warning: theme.warning }[$tone] || theme.text)};
+  svg { flex-shrink: 0; width: 18px; height: 18px; margin-top: 0.2rem; }
   a { color: ${({ theme }) => theme.primary}; font-weight: 600; }
 `;
 
@@ -166,10 +153,9 @@ const Review = styled.div`
 const SeriesList = styled.ul`
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
   max-height: 600px;
   margin: 0;
-  padding: 2px;
+  padding: 0;
   overflow-y: auto;
   list-style: none;
 `;
@@ -177,7 +163,6 @@ const SeriesList = styled.ul`
 const StudyLabel = styled.li`
   padding: 0.5rem 0.25rem 0.1rem;
   color: ${({ theme }) => theme.textSecondary};
-  font-size: 0.75rem;
   font-weight: 600;
 `;
 
@@ -186,15 +171,15 @@ const SeriesRow = styled.li`
   align-items: center;
   gap: 0.5rem;
   padding: 0.4rem;
-  border: 1px solid ${({ theme, $selected }) => ($selected ? theme.primary : theme.border)};
-  border-radius: 8px;
-  background: ${({ theme, $selected }) => ($selected ? theme.infoLight : theme.card)};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  background: ${({ theme, $selected }) => ($selected ? theme.selected : 'transparent')};
   box-shadow: ${({ theme, $dropTarget }) => ($dropTarget ? `0 -3px 0 ${theme.primary}` : 'none')};
   cursor: pointer;
   canvas, ${Field}, small { opacity: ${({ $excluded }) => ($excluded ? 0.4 : 1)}; }
-  canvas { width: 46px; height: 46px; border-radius: 5px; background: #000; object-fit: contain; flex-shrink: 0; }
-  ${Field} { flex: 1; border-color: transparent; background: transparent; font-weight: 500; }
-  small { color: ${({ theme }) => theme.textSecondary}; font-size: 0.75rem; white-space: nowrap; }
+  &:hover { background: ${({ theme, $selected }) => ($selected ? theme.selected : theme.hover)}; }
+  canvas { width: 50px; height: 50px; border-radius: 9px; background: #000; object-fit: contain; flex-shrink: 0; }
+  ${Field} { flex: 1; min-height: 36px; padding: 0.3rem 0.5rem; border-color: transparent; background: transparent; font-weight: 550; }
+  small { color: ${({ theme }) => theme.textSecondary}; font-size: 0.9375rem; white-space: nowrap; }
   > svg { color: ${({ theme }) => theme.warning}; flex-shrink: 0; }
 `;
 
@@ -215,11 +200,10 @@ const Stage = styled.div`
   align-items: center;
   justify-content: center;
   min-height: 220px;
-  border-radius: 8px;
+  border-radius: ${({ theme }) => theme.radii.xl};
   background: #000;
-  color: #d1d5db;
+  color: #d4d4d4;
   overflow: hidden;
-  font-size: 0.875rem;
   text-align: center;
 `;
 
@@ -243,7 +227,7 @@ const Footer = styled.div`
   margin-top: 1.25rem;
   padding-top: 1.25rem;
   border-top: 1px solid ${({ theme }) => theme.border};
-  label { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; }
+  label { display: inline-flex; align-items: center; gap: 0.5rem; }
   > div > ${Field} { flex: 1 1 260px; }
 `;
 
@@ -413,7 +397,6 @@ function Preview({ series, index, onIndex, drawing, onBox }) {
 // ==================== ENVOI ====================
 
 const expectCase = ({ data }) => {
-  // axiosConfig transforme les 404 en réponse vide : on la détecte ici.
   if (!data?._id) throw new Error('Cas introuvable');
   return data;
 };
@@ -489,7 +472,8 @@ const runUpload = async (job, onProgress) => {
 
 // ==================== COMPOSANT PRINCIPAL ====================
 
-export default function CaseImporter({ selectedCase, onImported }) {
+// `onBusy` : dit à la page qu'un dossier est ouvert ou en cours d'envoi, pour qu'elle prévienne avant de partir.
+export default function CaseImporter({ selectedCase, onImported, onBusy }) {
   const [phase, setPhase] = useState('idle'); // idle | reading | review | uploading
   const [isDragging, setIsDragging] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -613,11 +597,9 @@ export default function CaseImporter({ selectedCase, onImported }) {
   }, [phase, hasStarted, loadFiles]);
 
   useEffect(() => {
-    if (phase !== 'uploading') return undefined;
-    const warn = (event) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [phase]);
+    onBusy?.(phase === 'review' || phase === 'uploading');
+    return () => onBusy?.(false);
+  }, [phase, onBusy]);
 
   const upload = async () => {
     jobRef.current = jobRef.current || {
@@ -688,8 +670,8 @@ export default function CaseImporter({ selectedCase, onImported }) {
   };
 
   const pickers = (
-    <Row style={{ justifyContent: 'center' }}>
-      <FileLabel>
+    <Row>
+      <FileLabel $main={!series.length}>
         <FolderUp /> {series.length ? 'Ajouter un dossier' : 'Choisir un dossier'}
         <input
           type="file"
@@ -755,7 +737,7 @@ export default function CaseImporter({ selectedCase, onImported }) {
 
   return (
     <Panel style={isDragging ? { outline: '2px dashed' } : undefined}>
-      <Row style={{ justifyContent: 'space-between' }}>
+      <Row style={{ columnGap: '1.5rem', marginBottom: '0.75rem' }}>
         <WithHelp name="Liste des séquences" help={HELP.list}>
           <h2>{plural(series.length, 'séquence')} trouvée{series.length > 1 ? 's' : ''}</h2>
         </WithHelp>

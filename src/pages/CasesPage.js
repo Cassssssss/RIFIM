@@ -1,560 +1,226 @@
-import DifficultyRating from '../components/shared/DifficultyRating';
-import { control, dangerControl, iconControl, primaryControl, quietControl, tagStyle } from '../components/shared/designSystem';
-import { pageLayout, pageTitle } from '../components/shared/designSystem';
-import React, { useState, useEffect, useCallback, useRef, memo } from 'react';
-import { Link } from 'react-router-dom';
-import axios from '../utils/axiosConfig';
-import { StarHalf, Edit, Save, Upload, X, Folder, Image as ImageIcon, File, ArrowUp, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Trash2, Plus, FileText } from 'lucide-react';
-import ImageViewer from '../components/ImageViewer';
-import CaseImporter from '../components/CaseImporter';
-import LoadingSpinner from '../components/LoadingSpinner';
-import ErrorMessage from '../components/ErrorMessage';
-import * as S from './CasesPage.styles';
-import { CasesGrid, FoldersSection } from './CasesPage.styles';
-import { PaginationContainer, PaginationButton, PaginationInfo } from '../pages/CasesPage.styles';
+// « Importer et gérer » : créer un cas, y ranger ses séries, compléter ses fiches.
+import React, { memo, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
 import styled from 'styled-components';
+import axios from '../utils/axiosConfig';
+import { ask } from '../components/shared/Dialogs';
+import useUnsaved from '../utils/unsaved';
+import CaseImporter from '../components/CaseImporter';
+import { CaseMarks, caseImage } from '../components/CaseSheet';
+import { caseName } from '../utils/caseList';
+import { normalize } from '../utils/tagFilters';
+import LoadingSpinner from '../components/LoadingSpinner';
+import DifficultyRating from '../components/shared/DifficultyRating';
+import Picture from '../components/shared/Picture';
+import TagEditor from '../components/shared/TagEditor';
+import { control, field, quietControl, section, sectionTitle } from '../components/shared/designSystem';
+import {
+  Actions, Button, Count, DangerButton, Meta, MoreMenu, Notice, Page, PageHead, Pager, PrimaryButton, QuietButton,
+  QuietLink, Row, RowTitle, Rows, SearchField, TextButton, plural,
+} from '../components/shared/Page';
 import TutorialOverlay from './TutorialOverlay';
-import { DragDropContext, Droppable, Draggable } from 'react-beautiful-dnd';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || '/api';
-console.log('API_BASE_URL:', API_BASE_URL);
-const SPACES_URL = process.env.REACT_APP_SPACES_URL || 'https://rifim.lon1.digitaloceanspaces.com';
-const UPLOAD_BASE_URL = process.env.REACT_APP_UPLOAD_URL || 'http://localhost:5002/uploads';
-
-// ==================== STYLED COMPONENTS HARMONISÉS AVEC LE THÈME ====================
-
-const ModernPageContainer = styled(S.PageContainer)`
-  ${pageLayout}
+const Section = styled.section`
+  ${section}
+  scroll-margin-top: calc(var(--sticky-top) + 8px);
+  h3 { margin: 0; font-size: 1.0625rem; }
 `;
 
-const ModernTitle = styled(S.Title)`
-  ${pageTitle}
-  padding-bottom: 1.5rem;
-  margin-bottom: 1.75rem;
-  border-bottom: 1px solid ${props => props.theme.border};
+const InlineForm = styled.form`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 1.1rem;
+  label { display: grid; gap: 0.35rem; flex: 0 1 26rem; min-width: 0; font-weight: 550; }
+  > button { min-height: 42px; }
+  input, select { ${field} }
 `;
 
-const ModernSectionContainer = styled(S.SectionContainer)`
+const Pair = styled.div`
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 0 2.5rem;
+  > form, > div { margin-bottom: 0.5rem; }
+  label { flex: 1 1 14rem; }
+`;
+
+const FileLabel = styled.label`
+  ${control}
   position: relative;
-  overflow: hidden;
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  box-shadow: ${props => props.theme.shadows.card};
-  margin-bottom: 2rem;
-  padding: 1.5rem;
-  
+  &.quiet { ${quietControl} }
+  &:focus-within { outline: 2px solid ${({ theme }) => theme.action}; outline-offset: 2px; }
+  input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 `;
 
-const ModernInputGroup = styled(S.InputGroup)`
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-
-  @media (max-width: 768px) {
-    flex-direction: column;
-    gap: 1rem;
-  }
+const FolderBlock = styled.div`
+  padding: 1rem 0;
+  border-top: 1px solid ${({ theme }) => theme.border};
+  > ${Actions} { margin: 0.25rem 0 0.75rem -0.6rem; }
 `;
 
-const ModernInput = styled(S.Input)`
-  flex: 1;
-  padding: 0.75rem 1rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: ${props => props.theme.inputBackground || props.theme.background};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary}20;
-  }
-
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || props.theme.textLight};
-  }
-`;
-
-const ModernTextarea = styled.textarea`
-  width: 100%;
-  min-height: 120px;
-  padding: 0.75rem 1rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: ${props => props.theme.inputBackground || props.theme.background};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-  resize: vertical;
-  font-family: inherit;
-  line-height: 1.5;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary}20;
-  }
-
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || props.theme.textLight};
-  }
-`;
-
-const ModernSelect = styled(S.Select)`
-  width: 100%;
-  padding: 0.75rem 1rem;
-  margin-top: 1rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: ${props => props.theme.inputBackground || props.theme.background};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary}20;
-  }
-`;
-
-// Boutons harmonisés avec le thème
-const PrimaryButton = styled.button`
-  ${primaryControl}
-`;
-
-const SecondaryButton = styled.button`
-  ${quietControl}
-`;
-
-const DangerButton = styled.button`
-  ${dangerControl}
-`;
-
-const UploadButtonStyled = styled.label`
-  ${control}
-`;
-
-const MainImageButtonStyled = styled.label`
-  ${control}
-`;
-
-const ModernFolderContainer = styled(S.FolderContainer)`
-  margin-bottom: 1.5rem;
-  padding: 1.5rem;
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  box-shadow: 0 2px 10px ${props => props.theme.shadow};
-  transition: all 0.3s ease;
-
-  &:hover {
-    box-shadow: ${props => props.theme.shadows.card};
-    border-color: ${props => props.theme.primary}50;
-  }
-`;
-
-const ModernFolderHeader = styled(S.FolderHeader)`
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 1.5rem;
-  padding-bottom: 1rem;
-  border-bottom: 2px solid ${props => props.theme.border};
-`;
-
-const ModernFolderTitle = styled(S.FolderTitle)`
-  margin: 0;
-  font-size: 1.3rem;
-  font-weight: 600;
-  color: ${props => props.theme.primary};
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-
-  &::before {
-    content: '📁';
-    font-size: 1.5rem;
-  }
-`;
-
-const ModernFolderActions = styled(S.FolderActions)`
-  display: flex;
-  gap: 1rem;
-  flex-wrap: wrap;
-
-  @media (max-width: 768px) {
-    flex-direction: column;
-    width: 100%;
-    gap: 0.75rem;
-    
-    button, label {
-      width: 100%;
-    }
-  }
-`;
-
-const ModernCaseCard = styled(S.CaseCard)`
-  background: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 12px;
-  padding: 1rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  overflow: hidden;
-  transition: border-color 150ms ease;
-  &:hover { border-color: ${props => props.theme.textLight}; }
-  > a { display: block; }
-  > a > img { border-radius: 7px; }
-
-`;
-
-const ModernTagsContainer = styled(S.TagsContainer)`
+const Strip = styled.div`
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: 10px;
+  margin-top: 0.5rem;
 `;
 
-const ModernTag = styled(S.Tag)`
-  ${tagStyle}
+const Thumb = styled.div`
+  width: 112px;
+  img { display: block; width: 112px; height: 112px; object-fit: contain; border-radius: ${({ theme }) => theme.radii.lg}; background: ${({ theme }) => theme.film}; cursor: zoom-in; }
+  .missing { display: grid; place-items: center; width: 112px; height: 112px; padding: 8px; border-radius: ${({ theme }) => theme.radii.lg}; background: ${({ theme }) => theme.segment}; color: ${({ theme }) => theme.textSecondary}; font-size: 0.875rem; text-align: center; }
+  ${DangerButton} { width: 100%; font-size: 0.90625rem; }
 `;
 
-const ModernAddTagButton = styled(S.AddTagButton)`
-  ${control}
-  ${iconControl}
-`;
-
-const TutorialButton = styled.button`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.button};
-  background: ${props => props.theme.card};
-  color: ${props => props.theme.text};
-  font-size: 0.9rem;
-  font-weight: 500;
-  &:hover { background: ${props => props.theme.hover}; border-color: ${props => props.theme.primary}; }
-
-`;
-
-const VideoContainer = styled.div`
-  margin-top: 2rem;
-  padding: 2rem;
-  background-color: ${props => props.theme.card};
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.card};
-  box-shadow: 0 4px 15px ${props => props.theme.shadow};
-
-  h3 {
-    color: ${props => props.theme.text};
-    margin-bottom: 1.5rem;
-    font-size: 1.2rem;
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-
-    &::before {
-      content: '🎬';
-      font-size: 1.5rem;
-    }
-  }
-
-  .video-wrapper {
-    position: relative;
-    padding-bottom: 56.25%;
-    height: 0;
-    overflow: hidden;
-    border-radius: 8px;
-    box-shadow: 0 4px 12px ${props => props.theme.shadow};
-
-    iframe {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      border-radius: 8px;
-    }
+const CaseRow = styled(Row)`
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 0 1.25rem;
+  margin-bottom: 0.25rem;
+  .number { margin-right: 0.5rem; color: ${({ theme }) => theme.textSecondary}; font-weight: 550; }
+  .missing { display: grid; place-items: center; padding: 6px; background: ${({ theme }) => theme.segment}; color: ${({ theme }) => theme.textSecondary}; font-size: 0.875rem; text-align: center; }
+  .thumb:not(.missing) { background: ${({ theme }) => theme.film}; }
+  .thumb { width: 132px; height: 132px; object-fit: cover; border-radius: ${({ theme }) => theme.radii.xl}; }
+  .marks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin: 0.4rem 0 0.35rem; > * { margin: 0; } }
+  ${Actions} { margin-top: 0.4rem; }
+  @media (max-width: 560px) {
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 0 0.9rem;
+    .thumb { width: 72px; height: 72px; }
   }
 `;
 
-const ModernSearchInput = styled(S.SearchInput)`
-  width: 100%;
-  padding: 0.75rem 1rem;
-  margin-bottom: 2rem;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: 8px;
-  font-size: 1rem;
-  background-color: ${props => props.theme.inputBackground || props.theme.background};
-  color: ${props => props.theme.text};
-  transition: all 0.2s ease;
-
-  &:focus {
-    outline: none;
-    border-color: ${props => props.theme.primary};
-    box-shadow: 0 0 0 3px ${props => props.theme.primary}20;
-  }
-
-  &::placeholder {
-    color: ${props => props.theme.textSecondary || props.theme.textLight};
-  }
+const EditBox = styled.div`
+  max-width: 44rem;
+  margin: 0.15rem 0;
+  textarea { ${field} min-height: 5.5rem; resize: vertical; }
+  p { margin: 0; white-space: pre-line; }
+  span { color: ${({ theme }) => theme.textSecondary}; }
 `;
 
-// ==================== COMPOSANTS EXISTANTS AVEC STYLES HARMONISÉS ====================
+const Lightbox = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #fff;
+  > img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.75rem 1rem; }
+  span { margin-left: 0.5rem; color: #c3c9cf; }
+  button { min-height: 40px; padding: 0 1rem; border: 0; border-radius: ${({ theme }) => theme.radii.button}; background: #22272c; color: #fff; font: inherit; font-weight: 550; cursor: pointer; &:hover { background: #333a41; } }
+`;
 
-const CollapsibleImageGallery = memo(({ folder, images, onImageClick, onDeleteImage, caseId, fetchFolderMainImage, onReorderImages }) => {
+const Busy = styled.div`
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 1100;
+  transform: translateX(-50%);
+  padding: 0 1.25rem;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  background: ${({ theme }) => theme.navActive};
+  p { padding: 0.75rem 0; color: ${({ theme }) => theme.navActiveText}; }
+`;
+
+const Help = styled.section`
+  margin-top: 3rem;
+  h2 { ${sectionTitle} }
+  iframe { display: block; width: 100%; max-width: 720px; aspect-ratio: 16 / 9; border: 0; border-radius: ${({ theme }) => theme.radii.xl}; background: ${({ theme }) => theme.film}; }
+`;
+
+// Texte modifiable sur place (réponse, contexte clinique).
+function EditableText({ label, value, onSave }) {
+  const [draft, setDraft] = useState(null);
+  if (draft === null) {
+    return (
+      <EditBox>
+        <p><span>{label} : </span>{value || 'non renseigné'} <QuietButton onClick={() => setDraft(value || '')}>Modifier</QuietButton></p>
+      </EditBox>
+    );
+  }
+  return (
+    <EditBox>
+      <label>
+        <span>{label}</span>
+        <textarea autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} />
+      </label>
+      <Actions>
+        <TextButton onClick={() => { onSave(draft); setDraft(null); }}>Enregistrer</TextButton>
+        <QuietButton onClick={() => setDraft(null)}>Annuler</QuietButton>
+      </Actions>
+    </EditBox>
+  );
+}
+
+// Images déjà enregistrées d'une série : on les réordonne en les glissant.
+const FolderGallery = memo(({ folder, images, onOpen, onDelete, onReorder }) => {
   const [isOpen, setIsOpen] = useState(false);
-  const [imageLoadError, setImageLoadError] = useState({});
-  const [folderMainImage, setFolderMainImage] = useState(null);
 
-  useEffect(() => {
-    const loadFolderMainImage = async () => {
-      const imageUrl = await fetchFolderMainImage(caseId, folder);
-      setFolderMainImage(imageUrl);
-    };
-    loadFolderMainImage();
-  }, [caseId, folder, fetchFolderMainImage]);
-
-  const handleDragEnd = (result) => {
-    if (!result.destination) return;
-    
-    const sourceIndex = result.source.index;
-    const destinationIndex = result.destination.index;
-    
-    const reorderedImages = Array.from(images);
-    const [movedImage] = reorderedImages.splice(sourceIndex, 1);
-    reorderedImages.splice(destinationIndex, 0, movedImage);
-    
-    onReorderImages(folder, reorderedImages);
+  const handleDragEnd = ({ source, destination }) => {
+    if (!destination) return;
+    const reordered = Array.from(images);
+    const [moved] = reordered.splice(source.index, 1);
+    reordered.splice(destination.index, 0, moved);
+    onReorder(folder, reordered);
   };
 
   return (
-    <DragDropContext onDragEnd={handleDragEnd}>
-      <S.GalleryContainer>
-        <S.GalleryHeader onClick={() => setIsOpen(!isOpen)}>
-          <h3>{folder}</h3>
-          {folderMainImage && (
-            <S.FolderMainImage 
-              src={folderMainImage} 
-              alt={`Image principale de ${folder}`} 
-              onError={() => setImageLoadError(prev => ({ ...prev, [folderMainImage]: true }))}
-            />
-          )}
-          {isOpen ? <ChevronUp /> : <ChevronDown />}
-        </S.GalleryHeader>
-        
-        {isOpen && (
+    <>
+      <QuietButton onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen}>
+        {isOpen ? 'Masquer les images' : `Voir et ordonner les ${plural(images.length, 'image')}`}
+      </QuietButton>
+      {isOpen && (
+        <DragDropContext onDragEnd={handleDragEnd}>
           <Droppable droppableId={folder} direction="horizontal">
-            {(provided) => (
-              <S.ImagesGrid
-                {...provided.droppableProps}
-                ref={provided.innerRef}
-              >
-                {images.map((image, index) => {
-                  const draggableId = `draggable-${folder}-${index}`;
-                  return (
-                    <Draggable 
-                      key={draggableId}
-                      draggableId={draggableId}
-                      index={index}
-                    >
-                      {(provided, snapshot) => (
-                        <S.ImageWrapper
-                          ref={provided.innerRef}
-                          {...provided.draggableProps}
-                          {...provided.dragHandleProps}
-                          style={{
-                            ...provided.draggableProps.style,
-                            opacity: snapshot.isDragging ? 0.5 : 1,
-                          }}
-                        >
-                          <S.ThumbnailImage
-                            src={imageLoadError[image] ? '/images/placeholder.jpg' : image}
-                            alt={`${folder} image ${index}`}
-                            onClick={() => onImageClick(folder, index)}
-                            onError={() => setImageLoadError(prev => ({ ...prev, [image]: true }))}
-                          />
-                          <S.DeleteButton onClick={() => onDeleteImage(caseId, folder, image)}>
-                            <X size={12} />
-                          </S.DeleteButton>
-                        </S.ImageWrapper>
-                      )}
-                    </Draggable>
-                  );
-                })}
-                {provided.placeholder}
-              </S.ImagesGrid>
+            {(list) => (
+              <Strip {...list.droppableProps} ref={list.innerRef}>
+                {images.map((image, index) => (
+                  <Draggable key={`${folder}-${index}`} draggableId={`${folder}-${index}`} index={index}>
+                    {(item, snapshot) => (
+                      <Thumb ref={item.innerRef} {...item.draggableProps} {...item.dragHandleProps} style={{ ...item.draggableProps.style, opacity: snapshot.isDragging ? 0.6 : 1 }}>
+                        <Picture src={image} alt={`${folder}, image ${index + 1}`} onClick={() => onOpen(folder, index)} />
+                        <DangerButton onClick={() => onDelete(folder, image)}>Supprimer</DangerButton>
+                      </Thumb>
+                    )}
+                  </Draggable>
+                ))}
+                {list.placeholder}
+              </Strip>
             )}
           </Droppable>
-        )}
-      </S.GalleryContainer>
-    </DragDropContext>
+        </DragDropContext>
+      )}
+    </>
   );
 });
 
-const CaseCard = memo(({ cas, onUpdateDifficulty, onUpdateAnswer, onUpdateClinicalInfo, onAddTag, onRemoveTag, onDeleteCase, onLoadCase, onTogglePublic }) => {
-  const [editingAnswer, setEditingAnswer] = useState(null);
-  const [editingClinicalInfo, setEditingClinicalInfo] = useState(null);
-  const [newTag, setNewTag] = useState('');
-
-  const handleAnswerEdit = useCallback(() => {
-    setEditingAnswer({ id: cas._id, value: cas.answer || '' });
-  }, [cas._id, cas.answer]);
-
-  const handleAnswerSave = useCallback(() => {
-    if (editingAnswer) {
-      onUpdateAnswer(editingAnswer.id, editingAnswer.value);
-      setEditingAnswer(null);
-    }
-  }, [editingAnswer, onUpdateAnswer]);
-
-  const handleClinicalInfoEdit = useCallback(() => {
-    setEditingClinicalInfo({ id: cas._id, value: cas.clinicalInfo || '' });
-  }, [cas._id, cas.clinicalInfo]);
-
-  const handleClinicalInfoSave = useCallback(() => {
-    if (editingClinicalInfo) {
-      onUpdateClinicalInfo(editingClinicalInfo.id, editingClinicalInfo.value);
-      setEditingClinicalInfo(null);
-    }
-  }, [editingClinicalInfo, onUpdateClinicalInfo]);
-
-  const handleAddTag = useCallback((e) => {
-    e.preventDefault();
-    onAddTag(cas._id, newTag);
-    setNewTag('');
-  }, [cas._id, newTag, onAddTag]);
-
-  const handleTogglePublic = async () => {
-    try {
-      await onTogglePublic(cas._id);
-    } catch (error) {
-      console.error('Erreur lors du changement de visibilité du cas:', error);
-    }
-  };
-
-  return (
-    <ModernCaseCard>
-      <Link to={`/radiology-viewer/${cas._id}`}>
-        <S.CaseImage 
-          src={cas.mainImage ? cas.mainImage : (cas.folders && cas.folders[0] && cas.folderMainImages && cas.folderMainImages[cas.folders[0]]) || '/images/case-placeholder.svg'}
-          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/images/case-placeholder.svg'; }}
-          alt={cas.title || 'Image sans titre'} 
-        />
-        <S.CaseTitle>{cas.title || 'Cas sans titre'}</S.CaseTitle>
-      </Link>
-      <StarRating
-        rating={cas.difficulty || 1}
-        onRatingChange={(newRating) => onUpdateDifficulty(cas._id, newRating)}
-      />
-      <S.AnswerSection>
-        {editingAnswer && editingAnswer.id === cas._id ? (
-          <>
-            <S.AnswerInput
-              value={editingAnswer.value}
-              onChange={(e) => setEditingAnswer({ ...editingAnswer, value: e.target.value })}
-              placeholder="Entrez la réponse..."
-            />
-            <PrimaryButton onClick={handleAnswerSave}>
-              <Save size={16} />
-              Sauvegarder
-            </PrimaryButton>
-          </>
-        ) : (
-          <>
-            <S.AnswerText>{cas.answer || 'Pas de réponse'}</S.AnswerText>
-            <SecondaryButton onClick={handleAnswerEdit}>
-              <Edit size={16} />
-              Modifier la réponse
-            </SecondaryButton>
-          </>
-        )}
-      </S.AnswerSection>
-
-      {/* 🆕 NOUVEAU : Section pour les infos cliniques */}
-      <S.AnswerSection style={{ marginTop: '1rem' }}>
-        <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.9rem', color: 'var(--color-primary)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <FileText size={14} />
-          Informations cliniques
-        </h4>
-        {editingClinicalInfo && editingClinicalInfo.id === cas._id ? (
-          <>
-            <ModernTextarea
-              value={editingClinicalInfo.value}
-              onChange={(e) => setEditingClinicalInfo({ ...editingClinicalInfo, value: e.target.value })}
-              placeholder="Entrez les informations cliniques du patient (âge, symptômes, antécédents, etc.)..."
-              style={{ marginBottom: '0.5rem' }}
-            />
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <PrimaryButton onClick={handleClinicalInfoSave}>
-                <Save size={16} />
-                Sauvegarder
-              </PrimaryButton>
-              <SecondaryButton onClick={() => setEditingClinicalInfo(null)}>
-                Annuler
-              </SecondaryButton>
-            </div>
-          </>
-        ) : (
-          <>
-            <S.AnswerText style={{ fontSize: '0.85rem', fontStyle: cas.clinicalInfo ? 'normal' : 'italic', opacity: cas.clinicalInfo ? 1 : 0.7 }}>
-              {cas.clinicalInfo || 'Aucune information clinique renseignée'}
-            </S.AnswerText>
-            <SecondaryButton onClick={handleClinicalInfoEdit} style={{ fontSize: '0.8rem', padding: '0.5rem 1rem' }}>
-              <Edit size={14} />
-              Modifier les infos cliniques
-            </SecondaryButton>
-          </>
-        )}
-      </S.AnswerSection>
-
-      <ModernTagsContainer>
-        {cas.tags && cas.tags.map(tag => (
-          <ModernTag key={tag}>
-            {tag}
-            <S.RemoveTagButton aria-label={`Supprimer le tag ${tag}`} onClick={() => onRemoveTag(cas._id, tag)}>
-              <X size={12} />
-            </S.RemoveTagButton>
-          </ModernTag>
-        ))}
-        <S.AddTagForm onSubmit={handleAddTag}>
-          <S.TagInput
-            type="text"
-            value={newTag}
-            onChange={(e) => setNewTag(e.target.value)}
-            placeholder="Nouveau tag"
-          />
-          <ModernAddTagButton type="submit" aria-label="Ajouter le tag">
-            <Plus size={16} />
-          </ModernAddTagButton>
-        </S.AddTagForm>
-      </ModernTagsContainer>
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginTop: '1rem', alignItems: 'center' }}>
-<SecondaryButton as={Link} to={`/sheet-editor/${cas._id}`}>Créer fiche</SecondaryButton>
-        <PrimaryButton onClick={() => onLoadCase(cas._id)}>Charger</PrimaryButton>
-        <SecondaryButton onClick={handleTogglePublic}>
-          {cas.public ? 'Rendre privé' : 'Rendre public'}
-        </SecondaryButton>
-        <DangerButton onClick={() => onDeleteCase(cas._id)} title="Supprimer ce cas" aria-label="Supprimer ce cas">
-          <Trash2 size={18} />
-        </DangerButton>
-      </div>
-    </ModernCaseCard>
-  );
-});
-
-const StarRating = memo(({ rating, onRatingChange }) => (
-  <DifficultyRating value={rating} onChange={onRatingChange} />
-));
+// Captures prises sur le site : à refaire si ces écrans changent.
+const tutorialSteps = [
+  {
+    title: "Déposer l'examen",
+    image: '/tutorials/cas-1.webp',
+    description: "Glisse le dossier de l'examen dans la zone, ou choisis-le avec le bouton. Les séquences sont séparées, nommées et triées toutes seules. Les noms de patients contenus dans les fichiers DICOM ne quittent pas ton ordinateur."
+  },
+  {
+    title: 'Vérifier les séquences',
+    image: '/tutorials/cas-2.webp',
+    description: "Décoche ce que tu ne veux pas garder, et clique sur le nom d'une séquence pour le changer. Si un nom de patient est écrit dans l'image, cache-le avec « Masquer une zone ». Donne ensuite un titre, coche la case de vérification, puis clique sur « Créer le cas »."
+  },
+  {
+    title: 'Compléter le cas',
+    image: '/tutorials/cas-3.webp',
+    description: "Plus bas sur la page, indique la difficulté, la réponse et le contexte clinique. La fiche sert à expliquer la pathologie en quelques lignes, avec une ou deux images clés. Le menu « … » permet de partager le cas."
+  },
+  {
+    title: "S'entraîner",
+    image: '/tutorials/cas-4.webp',
+    description: "Dans « Mes cas », les cas sont numérotés : leur titre ne dévoile pas le diagnostic. Avec « Réponse », écris ce que tu vois, découvre la solution, puis marque le cas « Trouvé » ou « À revoir ». Les flèches passent au cas suivant, et le bouton « ? » montre tous les raccourcis."
+  }
+];
 
 function CasesPage() {
   const [cases, setCases] = useState([]);
@@ -563,51 +229,31 @@ function CasesPage() {
   const [newFolderName, setNewFolderName] = useState('');
   const [newImages, setNewImages] = useState({});
   const [searchTerm, setSearchTerm] = useState('');
-  const [isScrollVisible, setIsScrollVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [imageDetails, setImageDetails] = useState(null);
   const [selectedImage, setSelectedImage] = useState(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(null);
   const [currentFolder, setCurrentFolder] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(0);
-  const [itemsPerPage, setItemsPerPage] = useState(24);
-  const [columns, setColumns] = useState(4);
+  const itemsPerPage = 24;
   const [showTutorial, setShowTutorial] = useState(false);
 
+  // Tous les cas d'un coup, sans leurs images : la recherche les couvre tous. Les images viennent avec le cas choisi.
   useEffect(() => {
-    fetchCases(1);
-  }, [itemsPerPage]);
-
-  useEffect(() => {
-    console.log('Cases mises à jour:', cases);
-  }, [cases]);
-
-  useEffect(() => {
-    const toggleScrollVisibility = () => {
-      setIsScrollVisible(window.pageYOffset > 300);
-    };
-
-    window.addEventListener('scroll', toggleScrollVisibility);
-    return () => window.removeEventListener('scroll', toggleScrollVisibility);
+    setIsLoading(true);
+    axios.get('/cases/my?light=1')
+      .then(({ data }) => setCases(data.cases))
+      .catch((error) => {
+        console.error('Erreur détaillée lors de la récupération des cas:', error);
+        setError('Impossible de charger tes cas. Recharge la page pour réessayer.');
+      })
+      .finally(() => setIsLoading(false));
   }, []);
 
-  const fetchCases = useCallback(async (page = 1) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get(`/cases?page=${page}&limit=${itemsPerPage}`);
-      setCases(response.data.cases);
-      setCurrentPage(response.data.currentPage);
-      setTotalPages(response.data.totalPages);
-    } catch (error) {
-      console.error('Erreur détaillée lors de la récupération des cas:', error);
-      setError('Erreur lors de la récupération des cas');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [itemsPerPage]);
+  // « Images et séries », depuis Mes cas, ouvre directement le cas voulu.
+  const [params] = useSearchParams();
+  const wanted = params.get('cas');
+  useEffect(() => { if (wanted) reopen(wanted); }, [wanted]);
 
   const handleImageUpload = useCallback((event, folder) => {
     const files = Array.from(event.target.files);
@@ -667,18 +313,6 @@ function CasesPage() {
     }));
   }, []);
 
-  const fetchFolderMainImage = useCallback(async (caseId, folder) => {
-    try {
-      const response = await axios.get(`/cases/${caseId}`);
-      if (response.data && response.data.folderMainImages && response.data.folderMainImages[folder]) {
-        return response.data.folderMainImages[folder];
-      }
-    } catch (error) {
-      console.error('Erreur lors de la récupération des données du cas:', error);
-    }
-    return null;
-  }, []);
-
   const addNewCase = useCallback(async () => {
     let sanitizedTitle = newCaseTitle.trim();
     if (sanitizedTitle.toLowerCase().startsWith('rifim/')) {
@@ -696,7 +330,7 @@ function CasesPage() {
         answer: '',
         clinicalInfo: ''
       });
-      setCases(prevCases => [...prevCases, response.data]);
+      setCases(prevCases => [response.data, ...prevCases]);
       setNewCaseTitle('');
       setSelectedCase(response.data);
     } catch (error) {
@@ -760,12 +394,10 @@ function CasesPage() {
         });
         formData.append('folder', folder);
   
-        console.log('Envoi de formData:', Object.fromEntries(formData));
   
         const response = await axios.post(`/cases/${selectedCase._id}/images`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
-        console.log('Réponse du serveur:', response.data);
       }
       const updatedCase = await axios.get(`/cases/${selectedCase._id}`);
       setCases(prevCases => prevCases.map(c => c._id === selectedCase._id ? updatedCase.data : c));
@@ -832,9 +464,9 @@ function CasesPage() {
   }, [selectedCase]);
   
   const deleteFolder = useCallback(async (folder) => {
-    if (window.confirm(`Êtes-vous sûr de vouloir supprimer le dossier "${folder}" ?`)) {
+    if (await ask({ title: `Supprimer la série « ${folder} » ?`, text: 'Ses images seront effacées, sans retour possible.', confirm: 'Supprimer la série', danger: true })) {
       try {
-        await axios.delete(`/cases/${selectedCase._id}/folders/${folder}`);
+        await axios.delete(`/cases/${selectedCase._id}/folders/${encodeURIComponent(folder)}`);
         const updatedCase = await axios.get(`/cases/${selectedCase._id}`);
         setCases(prevCases => prevCases.map(c => c._id === selectedCase._id ? updatedCase.data : c));
         setSelectedCase(updatedCase.data);
@@ -845,8 +477,8 @@ function CasesPage() {
     }
   }, [selectedCase]);
 
-  const deleteCase = useCallback(async (id) => {
-    if (window.confirm('Êtes-vous sûr de vouloir supprimer ce cas ?')) {
+  const deleteCase = useCallback(async (id, title) => {
+    if (await ask({ title: `Supprimer « ${title || 'Sans titre'} » ?`, text: 'Le cas, ses images et sa fiche seront effacés, sans retour possible.', confirm: 'Supprimer le cas', danger: true })) {
       setIsLoading(true);
       setError(null);
       try {
@@ -861,25 +493,6 @@ function CasesPage() {
       }
     }
   }, []);
-  
-  const verifyImages = useCallback(async () => {
-    if (!selectedCase) {
-      alert("Veuillez sélectionner un cas d'abord.");
-      return;
-    }
-    setIsLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get(`/cases/${selectedCase._id}/images`);
-      setImageDetails(response.data);
-      console.log('Détails des images:', response.data);
-    } catch (error) {
-      console.error('Erreur lors de la vérification des images:', error);
-      setError('Erreur lors de la vérification des images. Veuillez réessayer.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedCase]);
   
   const deleteExistingImage = useCallback(async (caseId, folder, imagePath) => {
     try {
@@ -918,7 +531,6 @@ function CasesPage() {
     }
   }, []);
 
-  // 🆕 NOUVEAU : Fonction pour mettre à jour les infos cliniques
   const updateCaseClinicalInfo = useCallback(async (id, clinicalInfo) => {
     try {
       await axios.patch(`/cases/${id}`, { clinicalInfo });
@@ -957,53 +569,21 @@ function CasesPage() {
             c._id === id ? { ...c, public: !c.public } : c
           )
         );
-        console.log('Visibilité du cas mise à jour avec succès');
       }
     } catch (error) {
       console.error('Erreur lors du changement de visibilité du cas:', error);
     }
   }, []);
 
-  const tutorialSteps = [
-    {
-      image: "/tutorials/Screen_Cases1.png",
-      description: <> Te voici dans la page d'importation de cas pédagogique, merci pour l'effort :).
-      Pour commencer, rentre le titre de ton nouveau cas (par exemple "tuberculose") dans l'encadré de texte prévu à cet effet (flèche 1)
-      puis appuie sur "Créer un nouveau cas", ici je l'ai nommé "Nouveau_Cas_1".
-      Ajoute un "dossier" pour chaque séquence que tu voudras ajouter (T1, T2 etc, logique, mais en scanner une série en coupe coronal et une série en coupe sagittale sont considérées
-      comme deux séquences différentes car il n'est pas possible de faire de reconstruction MPR sur ce site malheureusement), donc un dossier= une séquence, ici on a donc un dossier "T1" (flèche 2).  </>
-    },
-
-    {
-      image: "/tutorials/Screen_Cases2.png",
-      description: <>Ici on a donc créé 3 dossiers (donc 3 séquences) pour le cas "Exemple" (ça aurait pu être "tuberculose" ou "Neurocysticercose" ou que sais-je). Pour choisir l'image représentative du cas tu cliques sur "Choisir l'image principale du cas" (flèche 1) et tu choisis l'image que tu veux. 
-      Tu ajoutes les images que tu possèdes sur ton ordinateur en cliquant sur le bouton "Ajouter des images" (flèche 2). L'image principale (Flèche 3) correspond à l'image principale du dossier qui sera celle qui représentera la séquence en question lorsque tu consulteras le cas.
-      Tu peux supprimer une séquence avec le bouton "Supprimer le dossier" </>
-    },
-    {
-      image: "/tutorials/Screen_Cases3.png",
-      description: <> Quand tu auras sélectionné les images à importer pour ta séquence elles seront affichées de cette manière (flèche 1). Si tu veux en supprimer une libre à toi.
-      Lorsque tu feras ajouter une image principale du cas (flèche 2) ou Image principale du dossier (flèche 3), elle ne seront pas affichées elles seront ajoutées automatiquement au cas ne t'en fais pas.
-      Une fois que tu es satisfait de ta sélection d'images pour chaque séquence tu peux appuyer sur "Ajouter les images au cas" (flèche 4) et c'est nikel (yes).  </>
-    },
-    {
-      image: "/tutorials/Screen_Cases4.png",
-      description: <> En bas de la page, quand tu es sur ton cas (ou charge le si tu n'es plus dessus (flèche 1)), clique sur le menu dépliant de la séquence de ton choix (flèche 2) pour pouvoir voir les images correspondant à cette séquence.
-      De nouveau si une ne te plais pas, supprime là si tu le souhaites.
-      Juste en dessous tu peux vérifier l'image principale de dossier et voir si elle te correspond (flèches 3). Clique également sur le nombre d'étoile qui correspond à la difficulté selon toi (tkt c'est à la louche).
-      Comme pour les questionnaires, si tu estimes que ton cas est sympa et intéressant, partage le sur l'espace public (do it) (flèche 5).
-      Tu peux également ajouter des tags pour faciliter la recherche de ton cas (flèche 6).
-      Modifie ensuite la réponse du cas (flèche 7) qui sera la réponse lorsque l'utilisateur cliquera sur "Voir la réponse" (ici tuberculose (souvent la même chose que le titre)) lors de la consultation du cas (il y a un mode pour ne pas se faire spoiler le titre du cas ne t'inquiète pas tu peux mettre le titre que tu veux ça ne gachera pas la surprise). 
-      Et enfin, tu as la possibilité de faire une petite fiche récapitulative du cas que l'utilisateur qui s'entraîne sur ton cas pourra aller consulter après avoir affiché la réponse (c'est important pour la pédagogie fais pas un truc long mais 2/3 images clés avec de la légende et des explications sur la patho ce serait carré).</>
-    }
-  ];
   
-  const filteredCases = cases.filter(cas => 
-    cas.title.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredCases = cases.filter((cas) => (
+    normalize(cas.title).includes(normalize(searchTerm)) || normalize(caseName(cas)) === normalize(searchTerm).trim()
+  ));
+  const totalPages = Math.max(1, Math.ceil(filteredCases.length / itemsPerPage));
+  const page = Math.min(currentPage, totalPages);
+  const shownCases = filteredCases.slice((page - 1) * itemsPerPage, page * itemsPerPage);
   
-// Ajoutez cette fonction dans CasesPage.js, avant le return
-const handleReorderImages = useCallback(async (folder, reorderedImages) => {
+  const handleReorderImages = useCallback(async (folder, reorderedImages) => {
   if (!selectedCase) return;
   
   try {
@@ -1046,430 +626,170 @@ const handleReorderImages = useCallback(async (folder, reorderedImages) => {
   }
 }, [selectedCase, loadCase]);
 
+  // Le cas choisi s'ouvre plus haut dans la page : on y remonte une fois chargé.
+  const reopen = async (id) => {
+    await loadCase(id);
+    setTimeout(() => document.getElementById('cas-en-cours')?.scrollIntoView({ behavior: 'smooth' }), 50);
+  };
+
+  const pendingImages = Object.values(newImages).some((list) => list && list.length > 0);
+  const [importing, setImporting] = useState(false);
+  useUnsaved(pendingImages || importing, { title: 'Quitter cette page ?', text: 'Les images choisies ne sont pas encore toutes enregistrées.', confirm: 'Quitter', cancel: 'Rester ici' });
+
   return (
-    <ModernPageContainer>
-      <ModernTitle>Gérer les cas</ModernTitle>
+    <Page>
+      <PageHead title="Importer et gérer les cas" lede="Un cas contient une ou plusieurs séries d'images, une réponse, et une fiche si tu le souhaites.">
+        <Button onClick={() => setShowTutorial(true)}>Guide pas à pas, en images</Button>
+      </PageHead>
 
-      <CaseImporter selectedCase={selectedCase} onImported={handleImported} />
-  
-      <ModernSearchInput
-        type="text"
-        placeholder="Rechercher un cas..."
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-      />
+      <CaseImporter selectedCase={selectedCase} onImported={handleImported} onBusy={setImporting} />
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginBottom: '2rem' }}>
-        <label htmlFor="columns" style={{ fontSize: '0.9rem', color: 'var(--color-text)' }}>
-          Colonnes par ligne :
-        </label>
-        <select
-          id="columns"
-          value={columns}
-          onChange={(e) => setColumns(Number(e.target.value))}
-        >
-          {[2, 3, 4, 5, 6].map((n) => (
-            <option key={n} value={n}>{n}</option>
-          ))}
-        </select>
-      </div>
+      <Section>
+        <h2>Créer un cas vide ou en reprendre un</h2>
+        <Pair>
+        <InlineForm onSubmit={(e) => { e.preventDefault(); addNewCase(); }}>
+          <label>
+            Titre du nouveau cas
+            <input type="text" value={newCaseTitle} onChange={(e) => setNewCaseTitle(e.target.value)} />
+          </label>
+          <PrimaryButton type="submit" disabled={!newCaseTitle.trim()}>Créer le cas</PrimaryButton>
+        </InlineForm>
+        <InlineForm as="div">
+          <label>
+            Cas en cours de modification
+            <select value={selectedCase?._id || ''} onChange={(e) => (e.target.value ? loadCase(e.target.value) : setSelectedCase(null))}>
+              <option value="">Aucun</option>
+              {cases.map((cas) => <option key={cas._id} value={cas._id}>{caseName(cas)} : {cas.title}</option>)}
+            </select>
+          </label>
+        </InlineForm>
+        </Pair>
+      </Section>
 
-      <ModernSectionContainer>
-        <ModernInputGroup>
-          <ModernInput
-            type="text"
-            value={newCaseTitle}
-            onChange={(e) => setNewCaseTitle(e.target.value)}
-            placeholder="Titre du nouveau cas"
-          />
-          <PrimaryButton onClick={addNewCase}>
-            <Plus size={18} />
-            Créer un nouveau cas
-          </PrimaryButton>
-        </ModernInputGroup>
-  
-        <ModernSelect
-          value={selectedCase?._id || ''}
-          onChange={(e) => loadCase(e.target.value)}
-        >
-          <option value="">Sélectionner un cas</option>
-          {cases.map(cas => (
-            <option key={cas._id} value={cas._id}>{cas.title}</option>
-          ))}
-        </ModernSelect>
-      </ModernSectionContainer>
-  
       {selectedCase && (
-        <ModernSectionContainer>
-          <ModernInputGroup>
-            <UploadButtonStyled>
-              <ImageIcon size={20} />
-              Choisir l'image principale du cas
-              <S.FileInput
-                type="file"
-                accept="image/*"
-                onChange={setMainImage}
-              />
-            </UploadButtonStyled>
-          </ModernInputGroup>
-  
-          <ModernInputGroup>
-            <ModernInput
-              type="text"
-              value={newFolderName}
-              onChange={(e) => setNewFolderName(e.target.value)}
-              placeholder="Nom du nouveau dossier"
-            />
-            <PrimaryButton onClick={addNewFolder}>
-              <Folder size={20} />
-              Ajouter un dossier
-            </PrimaryButton>
-          </ModernInputGroup>
-  
-          {selectedCase.folders.map(folder => (
-            <ModernFolderContainer key={folder}>
-              <ModernFolderHeader>
-                <ModernFolderTitle>{folder}</ModernFolderTitle>
-                <ModernFolderActions>
-                  <UploadButtonStyled>
-                    <Upload size={20} />
-                    Ajouter des images
-                    <S.FileInput 
-                      type="file" 
-                      accept="image/*" 
-                      multiple
-                      onChange={(e) => handleImageUpload(e, folder)} 
-                    />
-                  </UploadButtonStyled>
-                  <MainImageButtonStyled as="label">
-                    <ImageIcon size={20} />
-                    Image principale
-                    <S.FileInput
-                      type="file"
-                      accept="image/*"
-                      onChange={(e) => setFolderMainImage(e, folder)}
-                    />
-                  </MainImageButtonStyled>
-                  <DangerButton onClick={() => deleteFolder(folder)}>
-                    <Trash2 size={20} />
-                    Supprimer
-                  </DangerButton>
-                </ModernFolderActions>
-              </ModernFolderHeader>
+        <Section id="cas-en-cours">
+          <h2>{caseName(selectedCase)} : {selectedCase.title}</h2>
+          <Meta items={[
+            plural(Object.values(selectedCase.images || {}).reduce((n, list) => n + list.length, 0), 'image'),
+            plural(selectedCase.folders?.length || 0, 'série'),
+            selectedCase.public ? 'Partagé' : 'Privé',
+          ]} />
+          <Actions style={{ margin: '0.75rem 0 1.25rem' }}>
+            <FileLabel>
+              {selectedCase.mainImage ? "Changer l'image de couverture" : "Choisir l'image de couverture"}
+              <input type="file" accept="image/*" onChange={setMainImage} />
+            </FileLabel>
+          </Actions>
+
+          {(selectedCase.folders || []).map((folder) => (
+            <FolderBlock key={folder}>
+              <h3>{folder}</h3>
+              <Actions>
+                <FileLabel className="quiet">
+                  Ajouter des images
+                  <input type="file" accept="image/*" multiple onChange={(e) => handleImageUpload(e, folder)} />
+                </FileLabel>
+                <FileLabel className="quiet">
+                  {selectedCase.folderMainImages?.[folder] ? "Changer l'image de la série" : "Choisir l'image de la série"}
+                  <input type="file" accept="image/*" onChange={(e) => setFolderMainImage(e, folder)} />
+                </FileLabel>
+                <DangerButton onClick={() => deleteFolder(folder)}>Supprimer la série</DangerButton>
+              </Actions>
               {newImages[folder] && newImages[folder].length > 0 && (
-                <S.ImagePreviewContainer>
+                <Strip>
                   {newImages[folder].map((img, index) => (
-                    <S.ImagePreview key={index}>
-                      <S.PreviewImage src={img.preview} alt={`Preview ${index}`} />
-                      <S.RemoveImageButton onClick={() => removeImage(folder, index)}>
-                        <X size={12} />
-                      </S.RemoveImageButton>
-                    </S.ImagePreview>
+                    <Thumb key={img.preview}>
+                      <img src={img.preview} alt={`À ajouter, ${index + 1}`} />
+                      <DangerButton onClick={() => removeImage(folder, index)}>Retirer</DangerButton>
+                    </Thumb>
                   ))}
-                </S.ImagePreviewContainer>
+                </Strip>
               )}
-            </ModernFolderContainer>
+              {selectedCase.images?.[folder]?.length > 0 && (
+                <FolderGallery
+                  folder={folder}
+                  images={selectedCase.images[folder]}
+                  onOpen={handleImageClick}
+                  onDelete={(name, image) => deleteExistingImage(selectedCase._id, name, image)}
+                  onReorder={handleReorderImages}
+                />
+              )}
+            </FolderBlock>
           ))}
-  
-          <PrimaryButton 
-            onClick={addImagesToCase} 
-            disabled={Object.values(newImages).every(arr => !arr || arr.length === 0)}
-          >
-            <Upload size={18} />
-            Ajouter les images au cas
-          </PrimaryButton>
-        </ModernSectionContainer>
+
+          <FolderBlock>
+            <InlineForm onSubmit={(e) => { e.preventDefault(); addNewFolder(); }}>
+              <label>
+                Nouvelle série (T1, T2 sagittal, scanner coronal…)
+                <input type="text" value={newFolderName} onChange={(e) => setNewFolderName(e.target.value)} />
+              </label>
+              <PrimaryButton type="submit" disabled={!newFolderName.trim()}>Ajouter la série</PrimaryButton>
+            </InlineForm>
+            {pendingImages && <PrimaryButton onClick={addImagesToCase}>Enregistrer les images choisies</PrimaryButton>}
+          </FolderBlock>
+        </Section>
       )}
-  
-      <S.CasesGrid $columns={columns}>
-        {filteredCases && filteredCases.length > 0 ? (
-          filteredCases.map((cas) => (
-            <CaseCard
-              key={cas._id}
-              cas={cas}
-              onUpdateDifficulty={updateCaseDifficulty}
-              onUpdateAnswer={updateCaseAnswer}
-              onUpdateClinicalInfo={updateCaseClinicalInfo}
-              onAddTag={handleAddTag}
-              onRemoveTag={handleRemoveTag}
-              onDeleteCase={deleteCase}
-              onLoadCase={loadCase}
-              onTogglePublic={handleTogglePublic}
-            />
-          ))
+
+      <Section>
+        <h2 id="tous-les-cas" style={{ scrollMarginTop: 'calc(var(--sticky-top) + 12px)' }}>Tous tes cas</h2>
+        <SearchField label="Rechercher un titre" value={searchTerm} onChange={(value) => { setSearchTerm(value); setCurrentPage(1); }} style={{ maxWidth: '26rem', marginBottom: '0.9rem' }} />
+        {error && <Notice error>{error}</Notice>}
+        {filteredCases.length === 0 ? (
+          !isLoading && <Notice title="Aucun cas">{searchTerm ? 'Aucun titre ne correspond.' : 'Crée un cas ou importe une série pour commencer.'}</Notice>
         ) : (
-          <p>Aucun cas disponible</p>
+          <>
+            <Count>{filteredCases.length} cas</Count>
+            <Rows>
+              {shownCases.map((cas) => (
+                <CaseRow key={cas._id}>
+                  <Picture className="thumb" src={caseImage(cas)} loading="lazy" />
+                  <div>
+                    <RowTitle to={`/radiology-viewer/${cas._id}`}><span className="number">{caseName(cas)}</span>{cas.title || 'Sans titre'}</RowTitle>
+                    <CaseMarks cas={cas} />
+                    <div className="marks">
+                      <DifficultyRating value={cas.difficulty || 1} onChange={(value) => updateCaseDifficulty(cas._id, value)} />
+                      <TagEditor tags={cas.tags} onAdd={(tag) => handleAddTag(cas._id, tag)} onRemove={(tag) => handleRemoveTag(cas._id, tag)} />
+                    </div>
+                    <EditableText label="Réponse" value={cas.answer} onSave={(value) => updateCaseAnswer(cas._id, value)} />
+                    <EditableText label="Contexte clinique" value={cas.clinicalInfo} onSave={(value) => updateCaseClinicalInfo(cas._id, value)} />
+                    <Actions>
+                      <Button onClick={() => reopen(cas._id)}>Modifier les images</Button>
+                      <QuietLink to={`/sheet-editor/${cas._id}`}>{cas.sheet || cas.hasSheet ? 'Modifier la fiche' : 'Écrire la fiche'}</QuietLink>
+                      <MoreMenu label={`Plus d'actions : ${cas.title || 'Sans titre'}`}>
+                        <button type="button" onClick={() => handleTogglePublic(cas._id)}>{cas.public ? 'Ne plus partager' : 'Partager'}</button>
+                        <button type="button" className="danger" onClick={() => deleteCase(cas._id, cas.title)}>Supprimer</button>
+                      </MoreMenu>
+                    </Actions>
+                  </div>
+                </CaseRow>
+              ))}
+            </Rows>
+          </>
         )}
-      </S.CasesGrid>
+        <Pager page={page} total={totalPages} onChange={(next) => { setCurrentPage(next); document.getElementById('tous-les-cas')?.scrollIntoView(); }} />
+      </Section>
 
-      <S.FoldersSection>
-      {selectedCase && selectedCase.images && (
-  <ModernSectionContainer>
-    <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1.5rem' }}>
-      🗂️ {selectedCase.title}
-    </h2>
-    {selectedCase.folders.map(folder => (
-      selectedCase.images[folder] && (
-        <CollapsibleImageGallery
-          key={folder}
-          folder={folder}
-          images={selectedCase.images[folder]}
-          onImageClick={(image, index) => handleImageClick(folder, index)}
-          onDeleteImage={deleteExistingImage}
-          caseId={selectedCase._id}
-          fetchFolderMainImage={fetchFolderMainImage}
-          onReorderImages={handleReorderImages}
-        />
-      )
-    ))}
-            {selectedImage && (
-              <S.LargeImageContainer 
-                onClick={closeImage}
-                tabIndex={0}
-                style={{ outline: 'none' }}
-              >
-                <S.LargeImage 
-                  src={selectedImage} 
-                  alt="Selected" 
-                  onClick={(e) => e.stopPropagation()} 
-                />
-                <S.CloseButton onClick={(e) => { e.stopPropagation(); closeImage(); }}>
-                  <X size={24} />
-                </S.CloseButton>
-                <S.NavigationButton onClick={(e) => { e.stopPropagation(); navigateImage(-1); }} style={{ left: '20px' }}>
-                  <ChevronLeft size={24} />
-                </S.NavigationButton>
-                <S.NavigationButton onClick={(e) => { e.stopPropagation(); navigateImage(1); }} style={{ right: '20px' }}>
-                  <ChevronRight size={24} />
-                </S.NavigationButton>
-              </S.LargeImageContainer>
-            )}
-          </ModernSectionContainer>
-        )}
-      </S.FoldersSection>
+      <Help>
+        <h2>Tutoriel vidéo</h2>
+        <iframe src="https://www.youtube.com/embed/NerjVRmP7TA" title="Importer un cas, en vidéo" loading="lazy" allow="encrypted-media; picture-in-picture" allowFullScreen />
+      </Help>
 
-      {imageDetails && (
-        <ModernSectionContainer>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            📊 Détails des images
-          </h3>
-          {Object.entries(imageDetails).map(([folder, images]) => (
-            <div key={folder}>
-              <h4 style={{ color: 'var(--color-primary)' }}>{folder} :</h4>
-              <ul>
-                {images.map((image, index) => (
-                  <li key={index}>{image}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </ModernSectionContainer>
-      )}
-
-      {selectedCase && (
-        <ModernSectionContainer>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            🖼️ Images principales des dossiers
-          </h3>
-          {selectedCase.folders.map(folder => (
-            <div key={folder} style={{ marginBottom: '1rem' }}>
-              <h4 style={{ color: 'var(--color-primary)' }}>{folder}</h4>
-              {selectedCase.folderMainImages && selectedCase.folderMainImages[folder] ? (
-                <img 
-                  src={selectedCase.folderMainImages[folder]} 
-                  alt={`Image principale de ${folder}`} 
-                  style={{ 
-                    maxWidth: '200px', 
-                    maxHeight: '200px',
-                    borderRadius: '8px',
-                    boxShadow: '0 2px 8px rgba(0,0,0,0.1)'
-                  }} 
-                />
-              ) : (
-                <p style={{ color: 'var(--color-text-secondary)' }}>
-                  Pas d'image principale définie pour ce dossier
-                </p>
-              )}
-            </div>
-          ))}
-        </ModernSectionContainer>
-      )}
-
-      {isLoading && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <LoadingSpinner />
-        </div>
-      )}
-
-      {error && (
-        <div className="fixed bottom-4 right-4 bg-red-500 text-white p-4 rounded shadow-lg">
-          <ErrorMessage>{error}</ErrorMessage>
-        </div>
-      )}
-
-      <PaginationContainer>
-        <PaginationButton 
-          onClick={() => fetchCases(currentPage - 1)} 
-          disabled={currentPage === 1}
-        >
-          Précédent
-        </PaginationButton>
-        <PaginationInfo>Page {currentPage} sur {totalPages}</PaginationInfo>
-        <PaginationButton 
-          onClick={() => fetchCases(currentPage + 1)} 
-          disabled={currentPage === totalPages}
-        >
-          Suivant
-        </PaginationButton>
-      </PaginationContainer>
-
-      {showTutorial && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white p-6 rounded-lg shadow-xl max-w-4xl max-h-[90vh] overflow-y-auto">
-            <TutorialOverlay 
-              steps={tutorialSteps} 
-              onClose={() => setShowTutorial(false)} 
-            />
+      {selectedImage && (
+        <Lightbox role="dialog" aria-modal="true" aria-label="Image agrandie">
+          <div>
+            <button type="button" autoFocus onClick={closeImage}>Fermer</button>
+            <button type="button" onClick={() => navigateImage(-1)}>Précédente</button>
+            <button type="button" onClick={() => navigateImage(1)}>Suivante</button>
+            <span>{currentFolder}, image {selectedImageIndex + 1} sur {selectedCase?.images?.[currentFolder]?.length}</span>
           </div>
-        </div>
+          <img src={selectedImage} alt={`${currentFolder}, image ${selectedImageIndex + 1}`} />
+        </Lightbox>
       )}
 
-      <div className="fixed bottom-4 right-4">
-        <TutorialButton onClick={() => setShowTutorial(true)}>
-          Voir le tutoriel
-        </TutorialButton>
-      </div>
+      {isLoading && <Busy><LoadingSpinner>Enregistrement ou chargement en cours…</LoadingSpinner></Busy>}
 
-      {isScrollVisible && (
-        <button
-          className="fixed bottom-20 right-4 bg-primary text-white p-2 rounded-full shadow-lg hover:bg-secondary transition-colors duration-200"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        >
-          <ArrowUp size={24} />
-        </button>
-      )}
-
-        {selectedCase && (
-        <ModernSectionContainer>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            📈 Statistiques du cas
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--color-primary)' }}>Nombre total d'images :</h4>
-              <p style={{ fontSize: '1.2rem', fontWeight: '600' }}>{Object.values(selectedCase.images || {}).reduce((acc, curr) => acc + curr.length, 0)}</p>
-            </div>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--color-primary)' }}>Nombre de dossiers :</h4>
-              <p style={{ fontSize: '1.2rem', fontWeight: '600' }}>{selectedCase.folders?.length || 0}</p>
-            </div>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--color-primary)' }}>Status :</h4>
-              <p style={{ fontSize: '1.2rem', fontWeight: '600' }}>{selectedCase.public ? 'Public' : 'Privé'}</p>
-            </div>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ fontWeight: 'bold', marginBottom: '0.5rem', color: 'var(--color-primary)' }}>Difficulté :</h4>
-              <p style={{ fontSize: '1.2rem', fontWeight: '600' }}>{selectedCase.difficulty} / 5</p>
-            </div>
-          </div>
-        </ModernSectionContainer>
-      )}
-
-      {selectedCase && (
-        <ModernSectionContainer>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            🏷️ Métadonnées
-          </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }}>Identifiant :</h4>
-              <p style={{ fontFamily: 'monospace', fontSize: '0.9rem' }}>{selectedCase._id}</p>
-            </div>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)'
-            }}>
-              <h4 style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }}>Titre :</h4>
-              <p>{selectedCase.title}</p>
-            </div>
-            <div style={{ 
-              padding: '1rem', 
-              backgroundColor: 'var(--color-background)', 
-              borderRadius: '8px',
-              border: '1px solid var(--color-border)',
-              gridColumn: 'span 2'
-            }}>
-              <h4 style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }}>Tags :</h4>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
-                {selectedCase.tags?.map(tag => (
-                  <ModernTag key={tag}>{tag}</ModernTag>
-                )) || <span style={{ color: 'var(--color-text-secondary)' }}>Aucun tag</span>}
-              </div>
-            </div>
-          </div>
-        </ModernSectionContainer>
-      )}
-
-      {process.env.NODE_ENV === 'development' && selectedCase && (
-        <ModernSectionContainer>
-          <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            🐛 Debug Info
-          </h3>
-          <pre style={{ 
-            backgroundColor: 'var(--color-background)', 
-            padding: '1rem', 
-            borderRadius: '8px', 
-            overflowX: 'auto',
-            fontSize: '0.8rem',
-            border: '1px solid var(--color-border)'
-          }}>
-            {JSON.stringify(selectedCase, null, 2)}
-          </pre>
-        </ModernSectionContainer>
-      )}
-      
-      <VideoContainer>
-        <h3>Tutoriel vidéo</h3>
-        <div className="video-wrapper">
-          <iframe
-            width="560"
-            height="315"
-            src="https://www.youtube.com/embed/NerjVRmP7TA"
-            title="Tutoriel vidéo"
-            frameBorder="0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          ></iframe>
-        </div>
-      </VideoContainer>
-    </ModernPageContainer>
+      {showTutorial && <TutorialOverlay steps={tutorialSteps} onClose={() => setShowTutorial(false)} />}
+    </Page>
   );
 }
 

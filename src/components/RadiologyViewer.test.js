@@ -92,7 +92,7 @@ test('keyboard navigation remains one slice and does not intercept slider keys',
 
 test('multiple viewers keep independent scroll remainders', async () => {
   await mount();
-  click(button('Mode 1 viewer'));
+  click(button('1 vue'));
   wheel(20, 'left');
   wheel(20, 'right');
   expect(position('left')).toBe('Test - 1/100');
@@ -170,6 +170,70 @@ test('mouse zoom, pan and contrast use their own sensitivity on a touchscreen co
   expect(viewer().querySelector('img').style.transform).toContain(`scale(${Math.exp(0.2)})`);
 });
 
+test('un double-clic met une vue en grand, le suivant rend la disposition d\'avant', async () => {
+  await mount();
+  key(document.body, '4');
+  const press = (side, dx = 0) => {
+    act(() => Simulate.pointerDown(viewer(side), { button: 0, clientX: 100, clientY: 100 }));
+    act(() => Simulate.pointerMove(viewer(side), { buttons: 1, clientX: 100 + dx, clientY: 100 }));
+    act(() => Simulate.pointerUp(viewer(side), { button: 0, clientX: 100 + dx, clientY: 100 }));
+  };
+  const doubleClick = (side, dx) => { press(side, dx); press(side, dx); };
+  const large = () => host.querySelector('.enlarged')?.dataset.viewerSide;
+  const zoom = (side) => viewer(side).querySelector('img').style.transform;
+  const wheelZoom = (side) => act(() => viewer(side).dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true })));
+
+  wheelZoom('bottomRight');
+  const before = zoom('bottomRight');
+  doubleClick('bottomRight', 30); // deux glissements rapides
+  expect(large()).toBeUndefined();
+  press('topLeft');
+  press('bottomRight'); // deux clics, mais sur deux vues
+  expect(large()).toBeUndefined();
+  press('bottomRight');
+  expect(large()).toBe('bottomRight');
+  expect(host.querySelectorAll('.behind')).toHaveLength(3);
+  expect(zoom('bottomRight')).toContain('scale(1)');
+  wheelZoom('bottomRight');
+  wheelZoom('bottomRight');
+  key(document.body, 'ArrowDown');
+  expect(position('topLeft')).toBe('Test - 1/100'); // seule la vue affichée défile
+  expect(position('bottomRight')).toBe('Test - 2/100');
+  doubleClick('bottomRight');
+  expect(large()).toBeUndefined();
+  expect(host.querySelectorAll('[data-viewer-side]')).toHaveLength(4);
+  expect(zoom('bottomRight')).toBe(before);
+
+  // Le bouton du bas ramène lui aussi à la disposition d'avant.
+  doubleClick('topLeft');
+  click(button('4 vues'));
+  expect(large()).toBeUndefined();
+  expect(host.querySelectorAll('[data-viewer-side]')).toHaveLength(4);
+  // Enchaînés sans pause, tous les double-clics comptent.
+  expect([1, 2, 3, 4].map(() => { doubleClick('topLeft'); return large(); })).toEqual(['topLeft', undefined, 'topLeft', undefined]);
+  key(document.body, '1');
+  doubleClick('single');
+  expect(large()).toBeUndefined();
+});
+
+test('le curseur suit le geste : main, loupe, contraste, coupes', async () => {
+  await mount();
+  const { dataset } = document.documentElement;
+  const during = (button, shiftKey) => {
+    act(() => Simulate.mouseDown(viewer(), { button, shiftKey, clientX: 100, clientY: 100 }));
+    const { gesture } = dataset;
+    act(() => Simulate.mouseUp(viewer()));
+    expect(dataset.gesture).toBeUndefined();
+    return gesture;
+  };
+  expect([during(0, false), during(0, true), during(2, false), during(2, true)]).toEqual(['scroll', 'pan', 'zoom', 'window']);
+  // Shift seul : la main s'ouvre avant le clic.
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', shiftKey: true, bubbles: true }));
+  expect('panReady' in dataset).toBe(true);
+  document.body.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }));
+  expect('panReady' in dataset).toBe(false);
+});
+
 test('windowing and zoom are still applied after switching view modes', async () => {
   await mount();
   act(() => Simulate.mouseDown(viewer(), { button: 2, shiftKey: true, clientX: 100, clientY: 100 }));
@@ -223,7 +287,7 @@ test('each viewer resets its own contrast', async () => {
 test('images keep their native size until "Ajuster" is chosen, which clears zoom but not contrast', async () => {
   await mount();
   const image = viewer().querySelector('img');
-  const container = host.firstChild;
+  const container = host.querySelector('.container');
   Object.defineProperty(image, 'naturalWidth', { value: 648, configurable: true });
   Object.defineProperty(image, 'naturalHeight', { value: 512, configurable: true });
   act(() => { Simulate.load(image); });

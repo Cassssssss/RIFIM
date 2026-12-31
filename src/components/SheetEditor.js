@@ -1,38 +1,32 @@
-import { pageLayout, pageTitle, primaryControl } from './shared/designSystem';
+import { field, pageHeading, pageLayout, pageTitle, primaryControl } from './shared/designSystem';
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from '../utils/axiosConfig';
-import styled from 'styled-components';
+import useUnsaved from '../utils/unsaved';
+import { say } from './shared/Dialogs';
+import ErrorMessage from './ErrorMessage';
+import styled, { useTheme } from 'styled-components';
 import { Editor } from '@tinymce/tinymce-react';
 
 const EditorContainer = styled.div`
   ${pageLayout}
 `;
 
-const Title = styled.h1`
-  ${pageTitle}
-  padding-bottom: 1.5rem;
-  margin-bottom: 1.75rem;
-  border-bottom: 1px solid ${props => props.theme.border};
+const Head = styled.header`
+  ${pageHeading}
+  h1 { ${pageTitle} margin-right: auto; }
 `;
 
 const TitleInput = styled.input`
-  width: 100%;
-  padding: 10px;
-  margin-bottom: 20px;
-  font-size: 18px;
-  border: 1px solid ${props => props.theme.border};
-  border-radius: ${props => props.theme.radii.button};
+  ${field}
+  margin-bottom: 1rem;
+  min-height: 50px;
+  font-size: 1.1875rem;
+  font-weight: 600;
 `;
 
 const Button = styled.button`
   ${primaryControl}
-`;
-
-const ButtonContainer = styled.div`
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
 `;
 
 const SheetEditor = () => {
@@ -40,7 +34,11 @@ const SheetEditor = () => {
   const [content, setContent] = useState('');
   const [title, setTitle] = useState('');
   const editorRef = useRef(null);
+  const [written, setWritten] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const leaveFreely = useUnsaved(written);
   const navigate = useNavigate();
+  const dark = useTheme().name === 'dark';
 
   useEffect(() => {
     const fetchSheet = async () => {
@@ -54,6 +52,7 @@ const SheetEditor = () => {
         }
       } catch (error) {
         console.error('Erreur lors de la récupération de la fiche:', error);
+        setMissing(true); // une page vide, enregistrée, effacerait la fiche
       }
     };
 
@@ -65,17 +64,20 @@ const SheetEditor = () => {
   };
 
   const handleTitleChange = (e) => {
+    setWritten(true);
     setTitle(e.target.value);
   };
 
   const handleSave = async () => {
     try {
       await axios.post(`/cases/${caseId}/sheet`, { title, content });
-      alert('Fiche sauvegardée avec succès !');
-      navigate('/cases');
+      say('Fiche enregistrée.');
+      leaveFreely();
+      if (window.history.state?.idx > 0) navigate(-1); // d'où l'on venait : « Mes cas » ou « Importer et gérer »
+      else navigate('/cases-list');
     } catch (error) {
       console.error('Erreur lors de la sauvegarde de la fiche:', error);
-      alert('Erreur lors de la sauvegarde de la fiche');
+      if (![401, 500].includes(error.response?.status)) say(error.response?.data?.message || "La fiche n'a pas pu être enregistrée.", { error: true });
     }
   };
 
@@ -105,22 +107,32 @@ const SheetEditor = () => {
     });
   });
 
+  if (missing) return <ErrorMessage message="Impossible d'ouvrir cette fiche. Le cas a peut-être été supprimé, ou il n'est pas à toi." />;
+
   return (
     <EditorContainer>
-      <Title>Fiche récapitulative</Title>
-      <TitleInput 
+      <Head>
+        <h1>Fiche du cas</h1>
+        <Button type="button" onClick={handleSave}>Enregistrer la fiche</Button>
+      </Head>
+      <TitleInput
+        aria-label="Titre du cas"
         type="text" 
         value={title} 
         onChange={handleTitleChange} 
-        placeholder="Titre de la fiche"
+        placeholder="Titre du cas"
       />
       <Editor
+        key={dark ? 'dark' : 'light'}
         onInit={(evt, editor) => editorRef.current = editor}
         apiKey="q9documtjyjhlnuja8z0ggda10ikahcpntobydvkzka5d07p"
         value={content}
         init={{
-          height: 500,
+          height: Math.max(500, window.innerHeight - 220),
           menubar: true,
+          language: 'fr_FR',
+          skin: dark ? 'oxide-dark' : 'oxide',
+          content_css: dark ? 'dark' : 'default',
           plugins: [
             'advlist', 'autolink', 'lists', 'link', 'image', 'charmap', 'preview',
             'anchor', 'searchreplace', 'visualblocks', 'code', 'fullscreen',
@@ -135,11 +147,9 @@ const SheetEditor = () => {
           image_advtab: true,
           automatic_uploads: true
         }}
+        onDirty={() => setWritten(true)}
         onEditorChange={handleEditorChange}
       />
-      <ButtonContainer>
-        <Button onClick={handleSave}>Sauvegarder</Button>
-      </ButtonContainer>
     </EditorContainer>
   );
 };

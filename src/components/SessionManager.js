@@ -95,11 +95,10 @@ const SessionManager = () => {
     <AlertOverlay>
       <div className="flex flex-col gap-2">
         <div className="font-semibold text-amber-800">
-          Attention : Déconnexion imminente
+          Tu es toujours là ?
         </div>
         <div className="text-sm text-amber-700">
-          Suite à une période d'inactivité, vous serez déconnecté dans 5 minutes.
-          Interagissez avec la page pour réinitialiser le timer d'inactivité.
+          Sans activité, ta session se fermera dans 5 minutes.
         </div>
         <button
           onClick={() => {
@@ -108,7 +107,7 @@ const SessionManager = () => {
           }}
           className="mt-2 bg-amber-500 text-white px-4 py-2 rounded hover:bg-amber-600 text-sm"
         >
-          Je suis toujours là
+          Rester connecté
         </button>
       </div>
     </AlertOverlay>

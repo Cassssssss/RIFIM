@@ -1,63 +1,80 @@
-import React from 'react';
+// Difficulté d'un cas : cinq petits cerveaux, allumés selon le niveau.
+// (Les étoiles sont réservées aux notes données par les lecteurs.)
+import React, { useState } from 'react';
 import styled from 'styled-components';
+import { Brain } from 'lucide-react';
 
-const Scale = styled.div`
+const STEPS = [1, 2, 3, 4, 5];
+
+const Scale = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  vertical-align: -3px;
+  svg { flex: none; width: ${({ $size }) => $size}px; height: ${({ $size }) => $size}px; stroke-width: 2; }
+  .on { color: ${({ theme }) => theme.action}; fill: ${({ theme }) => theme.action}38; }
+  .off { color: ${({ theme }) => theme.borderControl}; opacity: 0.75; }
+`;
+
+const Line = styled.div`
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 0.55rem;
-  margin: 0.65rem 0;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
   color: ${({ theme }) => theme.textSecondary};
-  font-size: 0.72rem;
 `;
 
-const Steps = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-`;
-
-const Step = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  min-width: 0;
-  &::after {
-    content: '';
-    display: block;
-    width: 13px;
-    height: 5px;
-    border-radius: 2px;
-    background: ${({ theme, $active }) => $active ? theme.primary : theme.border};
-  }
-  &[type='button'] {
-    width: 28px;
+const Choice = styled(Scale)`
+  gap: 0;
+  button {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
     min-height: 32px;
-    cursor: pointer;
-    border-radius: 5px;
-    &:hover { background: ${({ theme }) => theme.hover}; }
-    &:focus-visible { outline: 2px solid ${({ theme }) => theme.primary}; outline-offset: 2px; }
-    @media (pointer: coarse) { width: 36px; min-height: 44px; }
+    padding: 0;
+    border: 0;
+    border-radius: ${({ theme }) => theme.radii.sm};
+    background: none;
+    color: inherit;
+    @media (pointer: coarse) { min-width: 42px; min-height: 42px; }
   }
 `;
+
+const clamp = (value) => Math.max(0, Math.min(5, Number(value) || 0));
+
+export function Brains({ value, size = 17 }) {
+  const rating = clamp(value);
+  const text = `Difficulté ${rating} sur 5`;
+  return (
+    <Scale $size={size} role="img" aria-label={text} title={text}>
+      {STEPS.map((step) => <Brain key={step} aria-hidden="true" className={step <= rating ? 'on' : 'off'} />)}
+    </Scale>
+  );
+}
 
 export default function DifficultyRating({ value = 0, onChange }) {
-  const rating = Math.max(0, Math.min(5, Number(value) || 0));
+  const [hovered, setHovered] = useState(0);
+  const rating = clamp(value);
+  if (!onChange) return <Line>{rating ? <Brains value={rating} /> : 'Difficulté non notée'}</Line>;
+  const lit = hovered || rating;
   return (
-    <Scale>
-      <span>Difficulté {rating}/5</span>
-      <Steps role={onChange ? 'group' : undefined} aria-label={onChange ? 'Choisir la difficulté' : undefined} aria-hidden={!onChange}>
-        {[1, 2, 3, 4, 5].map(step => (
-          <Step key={step} as={onChange ? 'button' : 'span'}
-            type={onChange ? 'button' : undefined} $active={rating >= step}
-            aria-label={onChange ? `Difficulté ${step} sur 5` : undefined}
-            aria-pressed={onChange ? rating === step : undefined}
-            onClick={onChange ? () => onChange(step) : undefined} />
+    <Line>
+      <span>Difficulté</span>
+      <Choice $size={19} role="group" aria-label="Difficulté sur 5" onPointerLeave={() => setHovered(0)}>
+        {STEPS.map((step) => (
+          <button
+            key={step}
+            type="button"
+            title={`Difficulté ${step} sur 5`}
+            aria-label={`Difficulté ${step} sur 5`}
+            aria-pressed={step === rating}
+            onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(step)}
+            onClick={() => { setHovered(0); onChange(step); }}
+          >
+            <Brain aria-hidden="true" className={step <= lit ? 'on' : 'off'} />
+          </button>
         ))}
-      </Steps>
-    </Scale>
+      </Choice>
+    </Line>
   );
 }

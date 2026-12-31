@@ -61,7 +61,7 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
         await (element.requestFullscreen || element.webkitRequestFullscreen).call(element);
       }
     } catch {
-      setError('Le plein écran est indisponible. Réessayez depuis votre navigateur.');
+      setError('Le plein écran est indisponible. Réessaie depuis ton navigateur.');
     }
   };
   const fullscreenSupported = Boolean(containerRef.current?.requestFullscreen || containerRef.current?.webkitRequestFullscreen);
@@ -73,8 +73,8 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
   return (
     <div className={styles.viewerSettings}>
       <button ref={triggerRef} type="button" className={styles.settingsButton}
-        aria-expanded={open} aria-controls="viewer-sensitivity" title="Régler la sensibilité" onClick={() => setOpen(!open)}>
-        <SlidersHorizontal size={16} aria-hidden="true" /> Sensibilité
+        aria-expanded={open} aria-controls="viewer-sensitivity" aria-label="Sensibilité" title="Régler la sensibilité" onClick={() => setOpen(!open)}>
+        <SlidersHorizontal size={16} aria-hidden="true" /><span className={styles.sizeLabel}>Sensibilité</span>
       </button>
       {desktop && fullscreenSupported && (
         <button type="button" className={styles.settingsButton} onClick={toggleFullscreen} aria-pressed={fullscreen}
@@ -99,7 +99,7 @@ export default function ViewerSettings({ sensitivity, onChange, isMobile, contai
             <button type="button" className={styles.settingsClose} aria-label="Fermer les réglages"
               onClick={() => { setOpen(false); triggerRef.current?.focus(); }}><X size={16} /></button>
           </div>
-          {!isMobile && <p>Ajustez la vitesse des gestes. Réglages mémorisés sur cet appareil.</p>}
+          {!isMobile && <p>Ajuste la vitesse des gestes. Réglages mémorisés sur cet appareil.</p>}
           {fields.map(([key, label]) => (
             <label key={key} className={styles.sensitivityField}>
               <span>{label}<output>{sensitivity[key].toLocaleString('fr-FR')}×</output></span>

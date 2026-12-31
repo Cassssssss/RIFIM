@@ -2,56 +2,57 @@ const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
+const { limitAttempts, noteFailure, noteSuccess } = require('../middleware/loginAttempts');
 
-router.post('/register', async (req, res) => {
+const MIN_PASSWORD = 8;
+
+// Du texte uniquement : un objet serait lu comme une recherche par la base de données.
+const readCredentials = (req, res, next) => {
+  const { username, password } = req.body || {};
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+    return res.status(400).json({ message: "Nom d'utilisateur et mot de passe requis" });
+  }
+  return next();
+};
+
+router.post('/register', readCredentials, limitAttempts, async (req, res) => {
   try {
-    const { username, password } = req.body;
-    // Vérifiez si l'utilisateur existe déjà
-    const existingUser = await User.findOne({ username });
-    if (existingUser) {
-      return res.status(400).json({ message: 'Nom d\'utilisateur déjà pris' });
+    const username = req.body.username.trim();
+    const { password } = req.body;
+    if (username.length > 60) {
+      return res.status(400).json({ message: "Ce nom d'utilisateur est trop long" });
     }
-    const user = new User({ username, password });
-    await user.save();
-    console.log('Utilisateur inscrit avec succès:', username);
-    res.status(201).json({ message: 'Utilisateur créé avec succès' });
+    if (password.length < MIN_PASSWORD) {
+      return res.status(400).json({ message: `Le mot de passe doit faire au moins ${MIN_PASSWORD} caractères` });
+    }
+    if (await User.findOne({ username })) {
+      noteFailure(req);
+      return res.status(400).json({ message: "Nom d'utilisateur déjà pris" });
+    }
+    await new User({ username, password }).save();
+    return res.status(201).json({ message: 'Utilisateur créé avec succès' });
   } catch (error) {
-    console.error('Erreur lors de l\'inscription:', error);
-    res.status(400).json({ message: "Erreur lors de l'inscription", error: error.message });
+    // Deux inscriptions au même nom au même instant : la base refuse la seconde.
+    if (error.code === 11000) return res.status(400).json({ message: "Nom d'utilisateur déjà pris" });
+    console.error("Erreur lors de l'inscription:", error);
+    return res.status(500).json({ message: "Erreur lors de l'inscription" });
   }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', readCredentials, limitAttempts, async (req, res) => {
   try {
     const { username, password } = req.body;
-    console.log('Recherche de l\'utilisateur:', username);
     const user = await User.findOne({ username });
-    if (!user) {
-      console.log('Utilisateur non trouvé:', username);
+    if (!user || !(await user.comparePassword(password))) {
+      noteFailure(req);
       return res.status(401).json({ message: 'Identifiants incorrects' });
     }
-    console.log('Utilisateur trouvé, vérification du mot de passe');
-    const isMatch = await user.comparePassword(password);
-    console.log('Mot de passe correct ?', isMatch);
-    if (!isMatch) {
-      return res.status(401).json({ message: 'Identifiants incorrects' });
-    }
-    console.log('Génération du token JWT');
-    const token = jwt.sign(
-      { userId: user._id },
-      process.env.JWT_SECRET,
-      { expiresIn: '8h' } // Augmenté à 8 heures
-    );
-    
-    // ← CORRECTION ICI : Renvoyer aussi le username
-    res.json({ 
-      token, 
-      userId: user._id,
-      username: user.username  // ← AJOUT DU USERNAME
-    });
+    noteSuccess(req);
+    const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET, { expiresIn: '8h' });
+    return res.json({ token, userId: user._id, username: user.username });
   } catch (error) {
     console.error('Erreur lors de la connexion:', error);
-    res.status(500).json({ message: 'Erreur lors de la connexion', error: error.message });
+    return res.status(500).json({ message: 'Erreur lors de la connexion' });
   }
 });
 

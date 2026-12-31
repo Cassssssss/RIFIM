@@ -1,4 +1,6 @@
 import axios from 'axios';
+import { say } from '../components/shared/Dialogs';
+import { hasUnsaved } from './unsaved';
 
 const axiosInstance = axios.create({
   baseURL: process.env.NODE_ENV === 'production' 
@@ -24,17 +26,17 @@ axiosInstance.interceptors.response.use(
   (error) => {
     if (error.response) {
       const isAuthRequest = /\/auth\/(login|register)(?:\?|$)/.test(error.config?.url || '');
-      if (error.response.status === 401 && !isAuthRequest) {
+      if (error.response.status === 401 && !isAuthRequest && hasUnsaved()) {
+        // Partir perdrait la saisie : la connexion refaite dans un autre onglet sert aussi à celui-ci.
+        say('Ta session a expiré. Connecte-toi dans un autre onglet, puis enregistre à nouveau.', { error: true });
+      } else if (error.response.status === 401 && !isAuthRequest) {
         localStorage.removeItem('token');
         localStorage.removeItem('username');
         window.location.href = '/login';
-      } else if (error.response.status === 404) {
-        console.log('Resource not found:', error.config.url);
-        return { data: { links: [] } };
       } else if (error.response.status === 500) {
         // Message utilisateur plus convivial
         if (!isAuthRequest) {
-          alert('Le serveur a rencontré une erreur. Veuillez réessayer.');
+          say('Le serveur a rencontré une erreur. Réessaie.', { error: true });
         }
       }
     }
