@@ -27,9 +27,12 @@
     // Le mode et la palette sont posés avant le premier affichage : pas d'éclair blanc.
     (function () {
       try {
-        var saved = localStorage.getItem('darkMode');
-        var dark = saved ? JSON.parse(saved) : false;
-        if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        // Le réglage de l'ancien site est oublié une fois : tout le monde repart en clair.
+        if (localStorage.getItem('darkMode') !== null) {
+          localStorage.removeItem('darkMode');
+          localStorage.removeItem('siteBackground');
+        }
+        if (localStorage.getItem('colorMode') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
         var background = localStorage.getItem('siteBackground');
         if (/^#[0-9a-f]{6}$/i.test(background || '')) document.documentElement.style.setProperty('--boot-background', background);
       } catch (e) { /* stockage indisponible : mode clair */ }

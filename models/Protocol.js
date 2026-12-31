@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 // Image d'exemple : l'adresse, ce qu'elle montre et d'où elle vient.
 const ImageSchema = new mongoose.Schema({
   url: { type: String, default: '' },
+  views: { type: [String], default: [] },  // Plan et contraste de chaque vignette, de gauche à droite
   caption: { type: String, default: '' },
   credit: { type: String, default: '' },   // Auteurs, revue, année
   license: { type: String, default: '' },  // Ex. « CC BY 4.0 »
@@ -48,6 +49,10 @@ const SequenceSchema = new mongoose.Schema({
   },
   duration: {
     type: String, // Durée estimée (ex: "3min 30s")
+    default: ''
+  },
+  basedOn: {
+    type: String, // Étude ou recommandation qui propose cette séquence
     default: ''
   },
   onlyIf: {

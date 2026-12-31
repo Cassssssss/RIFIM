@@ -167,7 +167,9 @@ const moveAt = (list, index, step) => {
   [next[index], next[target]] = [next[target], next[index]];
   return next;
 };
-const isFilled = (s) => [s.name, s.duration, s.onlyIf, s.justification, s.description, ...Object.values(s.technicalParameters || {})].some((text) => String(text || '').trim()) || (s.images || []).some((image) => image.url);
+// Une espace après chaque virgule, sauf après la dernière : sinon on ne pourrait plus l'effacer.
+const viewsToText = (views = []) => views.map((view, i) => (i && view && !/^\s/.test(view) ? ` ${view}` : view)).join(',');
+const isFilled = (s) => [s.name, s.duration, s.onlyIf, s.justification, s.description, s.basedOn, ...Object.values(s.technicalParameters || {})].some((text) => String(text || '').trim()) || (s.images || []).some((image) => image.url);
 const newVersionId = (versions) => {
   let n = versions.length + 1;
   while (versions.some((v) => v.id === `v${n}`)) n += 1;
@@ -246,7 +248,7 @@ function ProtocolCreatorPage() {
     const key = `nouvelle-${Date.now()}`;
     setData((prev) => ({
       ...prev,
-      sequences: [...prev.sequences, { key, name: '', duration: '', justification: '', description: '', technicalParameters: {}, images: [], versions: prev.versions.map((v) => v.id) }],
+      sequences: [...prev.sequences, { key, name: '', duration: '', justification: '', description: '', basedOn: '', technicalParameters: {}, images: [], versions: prev.versions.map((v) => v.id) }],
     }));
     toggle(key);
   };
@@ -261,7 +263,7 @@ function ProtocolCreatorPage() {
       title: data.title.trim() || 'Protocole sans titre',
       sequences: data.sequences
         .filter(isFilled)
-        .map(({ key, ...s }, order) => ({ ...s, order, name: (s.name || '').trim() || `Séquence ${order + 1}`, onlyIf: (s.onlyIf || '').trim(), images: (s.images || []).filter((image) => image.url && image.url.trim()) })),
+        .map(({ key, ...s }, order) => ({ ...s, order, name: (s.name || '').trim() || `Séquence ${order + 1}`, onlyIf: (s.onlyIf || '').trim(), images: (s.images || []).filter((image) => image.url && image.url.trim()).map((image) => ({ ...image, views: clean(image.views).map((view) => view.trim()) })) })),
       references: (data.references || []).filter((ref) => ref.title || ref.url),
       limitations: clean(data.limitations),
       advantages: clean(data.advantages),
@@ -363,6 +365,7 @@ function ProtocolCreatorPage() {
                     )}
                     <Text label="Justification" hint="Ce qu'elle apporte que les autres n'apportent pas." multiline value={s.justification} onChange={(v) => setSequence(i, { justification: v })} />
                     <Text label="Réalisation" hint="Orientation des coupes, couverture, astuces." multiline value={s.description} onChange={(v) => setSequence(i, { description: v })} />
+                    <Text label="D'après quelle étude" hint="Auteur et année, comme « Hermans 2011 » : le lien se fait seul si l'étude est dans les références." multiline value={s.basedOn} onChange={(v) => setSequence(i, { basedOn: v })} />
                     <details>
                       <summary>Réglages techniques</summary>
                       <Small>
@@ -381,6 +384,7 @@ function ProtocolCreatorPage() {
                             {image.url ? <img src={image.url} alt="" /> : <span className="blank" />}
                             <div>
                               <Text label="Adresse de l'image" value={image.url} onChange={(v) => change({ url: v })} />
+                              <Text label="Ce qu'elle montre" hint="Plan et contraste de chaque vignette, de gauche à droite, séparés par une virgule : « coronal T1, axial T2 FS »." value={viewsToText(image.views)} onChange={(v) => change({ views: v ? v.split(',') : [] })} />
                               <Text label="Légende" value={image.caption} onChange={(v) => change({ caption: v })} />
                               <Text label="Auteurs, revue, année" value={image.credit} onChange={(v) => change({ credit: v })} />
                               <Text label="Licence" value={image.license} onChange={(v) => change({ license: v })} />

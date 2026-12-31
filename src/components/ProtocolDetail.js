@@ -125,6 +125,7 @@ const Sequence = styled.article`
   .time { margin: 4px 0 12px; color: ${({ theme }) => theme.accent}; font-weight: 600; }
   .only { grid-column: 1 / -1; font-size: 1.125rem; font-weight: 600; span { color: ${({ theme }) => theme.accent}; } small { display: block; margin-top: 2px; color: ${({ theme }) => theme.textSecondary}; font-size: 0.9375rem; font-weight: 400; } }
   .text p { max-width: 68ch; white-space: pre-line; + p:not(.time) { margin-top: 10px; } }
+  .text .source { color: ${({ theme }) => theme.textSecondary}; font-size: 0.9375rem; b { font-weight: 600; } }
   @media (max-width: 1000px) { grid-template-columns: minmax(0, 1fr); padding: 22px 16px; }
   @media print { padding: 14px 0; break-inside: avoid; }
 `;
@@ -161,6 +162,7 @@ const Figure = styled.figure`
   img { display: block; width: 100%; max-height: 440px; object-fit: contain; }
   figcaption { max-width: 68ch; padding-top: 9px; color: ${({ theme }) => theme.textSecondary}; font-size: 0.90625rem; }
   small { display: block; font-size: 0.8125rem; color: ${({ theme }) => theme.textLight}; }
+  b { display: block; color: ${({ theme }) => theme.text}; font-weight: 600; }
   a { color: inherit; }
   @media print { img { max-height: 240px; } }
 `;
@@ -180,6 +182,25 @@ const Block = styled.section`
   @media print { padding: 14px 0; }
 `;
 
+// « D'après : Patriat 2023… », chaque étude renvoyant à sa référence.
+function Source({ text, references, className = 'source' }) {
+  return (
+    <p className={className}>
+      <b>D'après{'\u00a0'}:</b>{' '}
+      {linkCitations(text, references).map((part, i) => (
+        safeUrl(part.url) ? <a key={i} href={safeUrl(part.url)} target="_blank" rel="noreferrer">{part.text}</a> : <React.Fragment key={i}>{part.text}</React.Fragment>
+      ))}
+    </p>
+  );
+}
+
+// Ce que montrent les vignettes, de gauche à droite : « Coronal T1, puis axial T2 ».
+const viewsText = (views = []) => {
+  const list = views.filter((view, i) => view && view !== views[i - 1]);
+  const text = list.join(', puis ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
+
 function SequenceImage({ image, name }) {
   const url = safeUrl(image.url);
   const source = safeUrl(image.source);
@@ -191,6 +212,7 @@ function SequenceImage({ image, name }) {
         <img src={url} alt={image.caption || name} onError={() => setBroken(true)} />
       </a>
       <figcaption>
+        {image.views?.length > 0 && <b>{viewsText(image.views)}</b>}
         {image.caption}
         {(image.credit || image.license) && (
           <small>
@@ -337,6 +359,7 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
           <p className="time">{formatMinutes(parseMinutes(s.duration)) || s.duration}</p>
           {s.justification && <p>{s.justification}</p>}
           {s.description && <p>{s.description}</p>}
+          {s.basedOn && <Source text={s.basedOn} references={protocol.references} />}
           {settings.length > 0 && (
             <Settings>
               {settings.map((key) => (
@@ -413,14 +436,7 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
                 </tbody>
               </Summary></SummaryBox>
             )}
-            {active?.basedOn && (
-              <p className="when source">
-                <b>D'après{'\u00a0'}:</b>{' '}
-                {linkCitations(active.basedOn, protocol.references).map((part, i) => (
-                  safeUrl(part.url) ? <a key={i} href={safeUrl(part.url)} target="_blank" rel="noreferrer">{part.text}</a> : <React.Fragment key={i}>{part.text}</React.Fragment>
-                ))}
-              </p>
-            )}
+            {active?.basedOn && <Source className="when source" text={active.basedOn} references={protocol.references} />}
           </>
         )}
         <Actions>
