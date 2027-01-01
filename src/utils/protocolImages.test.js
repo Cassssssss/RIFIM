@@ -1,5 +1,6 @@
 // Les dix protocoles fournis : chaque image montre sa séquence, chaque séquence cite son étude.
 const { defauts } = require('../../scripts/protocoles-irm-osteo/controle');
+const { firstVersion } = require('./protocolVersions');
 const protocols = require('../../scripts/protocoles-irm-osteo');
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
@@ -21,6 +22,14 @@ test('refuse le bon contraste dans le mauvais plan, et une image avec ou sans su
   const image = named(protocol, 'Coronal STIR').images[0];
   const check = (view) => { named(protocol, 'Coronal STIR').images = [{ ...image, views: [view] }]; return defauts(protocol).length; };
   expect(['coronal STIR', 'sagittal STIR', 'coronal T1', 'coronal T2 FS'].map(check)).toEqual([0, 1, 1, 1]);
+});
+
+test('ouvre chaque protocole sur sa version recommandée, et refuse un protocole qui n’en a pas', () => {
+  protocols.forEach((p) => expect([p.title, firstVersion(p).id]).toEqual([p.title, p.defaultVersion]));
+  // Le coronal STIR est conseillé à tous : il fait partie de la version qui s'ouvre.
+  const protocol = lumbar();
+  expect(named(protocol, 'Coronal STIR').versions).toContain(protocol.defaultVersion);
+  expect(defauts({ ...protocol, defaultVersion: '' })).toContain('IRM lombaire, lomboradiculalgie : aucune version recommandée');
 });
 
 test('refuse une séquence sans étude, ou une étude absente des références', () => {

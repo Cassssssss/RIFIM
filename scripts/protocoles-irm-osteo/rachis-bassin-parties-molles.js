@@ -2,18 +2,19 @@ const { image, versions, sequence, ESSR, ref } = require('./outils');
 
 const lombaire = {
   title: 'IRM lombaire, lomboradiculalgie',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Rachis',
   tags: ['IRM', 'Rachis lombaire', 'Sciatique', 'Hernie discale'],
   indication: 'Sciatique ou cruralgie qui dure plus de six semaines malgré le traitement. D’emblée si déficit moteur, syndrome de la queue de cheval, fièvre ou cancer connu.',
   description: 'L’image doit répondre à une question précise : quelle racine, à quel étage, comprimée par quoi. Le côté et le territoire de la douleur doivent figurer sur la demande.',
   versions: versions({
     rapide: 'Radiculalgie typique, sans drapeau rouge. Dans l’étude de Zanchi, le sagittal T2 Dixon lu seul valait le Dixon complété d’un T1 pour un rachis dégénératif. Si une lésion de la moelle osseuse apparaît, ajouter le T1.',
-    intermediaire: 'L’examen de routine. C’est aussi le minimum dès qu’il existe un drapeau rouge, car le T1 reste nécessaire devant une infection ou une tumeur.',
-    ideale: 'Douleur que les coupes standard n’expliquent pas, hernie extraforaminale suspectée, rachis opéré, fièvre, cancer connu. L’injection n’est pas systématique : elle s’ajoute seulement sur un dos opéré, une fièvre ou un cancer.',
+    intermediaire: 'Si le coronal STIR n’est pas possible. C’est aussi le minimum dès qu’il existe un drapeau rouge, car le T1 reste nécessaire devant une infection ou une tumeur.',
+    ideale: 'Pour tout le monde. Le coronal STIR ajoute trois minutes et montre les causes situées en dehors du rachis, comme la hanche ou les sacro-iliaques. L’injection n’est pas systématique : elle s’ajoute seulement sur un dos opéré, une fièvre ou un cancer.',
   }, {
     rapide: 'Zanchi 2020 pour le sagittal T2 Dixon sans T1. Axial T2 : ESSR 2016.',
     intermediaire: 'Zanchi 2020, protocole de référence : sagittal T1 et T2 Dixon. Axial T2 : ESSR 2016. Sans le coronal STIR, que Patriat 2023 conseille pourtant à tous.',
-    ideale: 'ESSR 2016, où le T2 Dixon remplace les sagittaux T2 et STIR (Zanchi 2020). Coronal STIR : Patriat 2023 et Romeo 2018. Injection : Zanchi 2020 pour l’infection et la tumeur, Passavanti 2020 pour le dos opéré, surtout les 18 premiers mois.',
+    ideale: 'Patriat 2023 pour le coronal STIR, à faire systématiquement devant une sciatique ou une cruralgie. Autres séquences : ESSR 2016, où le T2 Dixon remplace les sagittaux T2 et STIR (Zanchi 2020). Injection : Zanchi 2020 pour l’infection et la tumeur, Passavanti 2020 pour le dos opéré, surtout les 18 premiers mois.',
   }),
   acquisitionParameters: {
     position: 'Décubitus dorsal, coussin sous les genoux.',
@@ -85,6 +86,7 @@ const lombaire = {
 
 const sacroIliaques = {
   title: 'IRM des sacro-iliaques, spondyloarthrite axiale',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Pelvis',
   tags: ['IRM', 'Sacro-iliaques', 'Spondyloarthrite'],
   indication: 'Lombalgie ou fessalgie inflammatoire débutée avant 45 ans. On cherche l’œdème osseux, signe d’activité, mais aussi les érosions et la graisse, qui rendent le diagnostic plus solide.',
@@ -147,6 +149,7 @@ const sacroIliaques = {
 
 const tumeur = {
   title: 'IRM d’une masse des parties molles',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Autre',
   tags: ['IRM', 'Parties molles', 'Tumeur', 'Sarcome'],
   indication: 'Masse profonde, de plus de 5 cm, qui grossit, ou qui reste indéterminée en échographie. L’IRM se fait avant la biopsie.',

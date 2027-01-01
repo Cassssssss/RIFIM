@@ -2,14 +2,15 @@ const { image, versions, sequence, ESSR, ref } = require('./outils');
 
 const coiffe = {
   title: 'IRM de l’épaule, coiffe des rotateurs',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Membre Supérieur',
   tags: ['IRM', 'Épaule', 'Coiffe des rotateurs'],
   indication: 'Épaule douloureuse ou qui ne se lève plus, suspicion de tendinopathie ou de rupture de la coiffe.',
   description: 'L’échographie dit aussi bien que l’IRM s’il existe une rupture complète. L’IRM sert à la mesurer, à juger les muscles et à regarder le reste de l’articulation.',
   versions: versions({
     rapide: 'Rupture ou pas ? Trois plans FS répondent et donnent la taille et la rétraction. Si la machine sait faire du Dixon, l’utiliser sur le sagittal : l’image en phase montre la graisse des muscles sans rallonger l’examen.',
-    intermediaire: 'L’examen de routine, et le minimum avant une consultation de chirurgie.',
-    ideale: 'Bilan préopératoire, désaccord entre la clinique et une première imagerie, doute entre tendinose et rupture partielle, calcification suspectée.',
+    intermediaire: 'Quand il faut gagner trois minutes. C’est le minimum avant une consultation de chirurgie. Il manque le T2, qui sépare une tendinose d’une rupture partielle.',
+    ideale: 'Pour la plupart des épaules, et à coup sûr avant une opération ou devant un doute entre tendinose et rupture partielle. L’écho de gradient n’est pas systématique : il s’ajoute seulement si on suspecte une calcification.',
   }, {
     rapide: 'ESSR 2016, réduit aux trois plans DP FS. Herrmann 2024 fait presque pareil en 5 minutes, avec un coronal T1 en plus.',
     intermediaire: 'ESSR 2016, sans le coronal T2.',
@@ -81,13 +82,14 @@ const coiffe = {
 
 const instabilite = {
   title: 'IRM et arthro-IRM de l’épaule, instabilité',
+  defaultVersion: 'intermediaire', // recommandée
   anatomicalRegion: 'Membre Supérieur',
   tags: ['IRM', 'Épaule', 'Arthro-IRM', 'Labrum'],
   indication: 'Luxation ou subluxations de l’épaule. On cherche la lésion du labrum et de la capsule, et la perte osseuse de la glène et de la tête, qui change l’intervention.',
   description: 'Le labrum ne se voit bien que si l’articulation est distendue, par le sang d’une luxation récente ou par du contraste. La version rapide mise sur le premier, les deux autres sur le second.',
   versions: versions({
     rapide: 'Sans injection. Dans les jours qui suivent une luxation, l’hémarthrose distend la capsule et remplace le contraste. C’est aussi la solution quand l’arthrographie n’est pas possible.',
-    intermediaire: 'Arthro-IRM standard, à distance de la luxation.',
+    intermediaire: 'Pour la plupart des instabilités, à distance de la luxation : l’arthro-IRM standard.',
     ideale: 'Arthro-IRM complète : avant chirurgie, en cas de récidive, ou quand l’arthro-IRM standard est normale malgré une histoire typique.',
   }, {
     rapide: 'Chetouani 2010 pour l’IRM sans injection juste après la luxation. Séquences : ESSR 2016.',
@@ -179,14 +181,15 @@ const instabilite = {
 
 const poignet = {
   title: 'IRM du poignet, scaphoïde, ligaments et TFCC',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Membre Supérieur',
   tags: ['IRM', 'Poignet', 'Scaphoïde', 'TFCC'],
   indication: 'Tabatière anatomique douloureuse après un traumatisme avec radiographies normales, ou douleur chronique du poignet avec suspicion de lésion du TFCC ou du ligament scapho-lunaire.',
   description: 'Le poignet pardonne mal un petit écart de résolution. Mieux vaut trois séquences fines et nettes que six séquences épaisses.',
   versions: versions({
     rapide: 'Suspicion de fracture du scaphoïde à radiographie normale. Deux séquences coronales confirment ou écartent la fracture, et évitent une immobilisation inutile.',
-    intermediaire: 'Douleur ulnaire, instabilité, ganglion. Première IRM, à 3 T si possible.',
-    ideale: 'Bilan avant chirurgie, ou douleur que la première IRM n’explique pas. L’arthro-IRM n’est pas systématique : elle s’ajoute seulement si la décision d’opérer dépend d’une petite rupture du TFCC ou du scapho-lunaire.',
+    intermediaire: 'Quand il faut gagner quatre minutes, ou si la machine ne fait pas de 3D fine. Les petits ligaments s’y voient moins bien.',
+    ideale: 'Pour la plupart des poignets, à 3 T si possible : douleur ulnaire, instabilité, ganglion, bilan avant chirurgie. L’arthro-IRM n’est pas systématique : elle s’ajoute seulement si la décision d’opérer dépend d’une petite rupture du TFCC ou du scapho-lunaire.',
   }, {
     rapide: 'Moreno Ramos 2013 : coronal T1 et coronal T2 FS, remplacé ici par une DP FS.',
     intermediaire: 'ESSR 2016, sans le sagittal T1 ni la 3D.',

@@ -1,4 +1,4 @@
-import { byRegion, durationText, firstVersion, formatMinutes, optionalOf, parseMinutes, safeUrl, sequencesOf, totalOf, versionSummaries } from './protocolVersions';
+import { byRegion, durationText, firstVersion, recommendedVersion, formatMinutes, optionalOf, parseMinutes, safeUrl, sequencesOf, totalOf, versionSummaries } from './protocolVersions';
 
 const protocol = {
   versions: [{ id: 'rapide', name: 'Rapide' }, { id: 'ideale', name: 'Idéale' }],
@@ -50,7 +50,16 @@ test('refuse les adresses dangereuses', () => {
   expect(safeUrl('//evil.example')).toBe('');
 });
 
-test("ouvre la version choisie par l'auteur, sinon celle de routine", () => {
+test("ne dit « recommandée » que si l'auteur l'a choisie parmi plusieurs versions", () => {
+  const versions = [{ id: 'a', name: 'Rapide' }, { id: 'b', name: 'Idéale', useWhen: 'La routine.' }];
+  expect(recommendedVersion({ versions, defaultVersion: 'a' }).name).toBe('Rapide');
+  expect(recommendedVersion({ versions })).toBeNull();
+  expect(recommendedVersion({ versions, defaultVersion: 'supprimée' })).toBeNull();
+  expect(recommendedVersion({ versions: versions.slice(0, 1), defaultVersion: 'a' })).toBeNull();
+  expect(recommendedVersion(null)).toBeNull();
+});
+
+test("ouvre la version recommandée par l'auteur, sinon celle de routine", () => {
   const versions = [{ id: 'a', name: 'Rapide', useWhen: '' }, { id: 'b', name: 'Intermédiaire', useWhen: "L'examen de routine." }, { id: 'c', name: 'Idéale' }];
   const sequences = [{ duration: '3', versions: ['a', 'b', 'c'] }, { duration: '3', versions: ['b', 'c'] }, { duration: '3', versions: ['c'] }];
   expect(firstVersion({ versions, sequences }).id).toBe('b');

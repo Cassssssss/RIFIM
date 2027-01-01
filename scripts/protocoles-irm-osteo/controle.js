@@ -66,6 +66,10 @@ const etudesAbsentes = (texte, references) => (texte.match(/\p{Lu}[\p{L}-]+ (?:1
 // Renvoie la liste des défauts, vide si tout va bien.
 function defauts(protocole) {
   const liste = [];
+  // La version recommandée s'ouvre en premier : elle doit exister, et aucune autre ne doit se dire de routine.
+  if (!protocole.versions.some((v) => v.id === protocole.defaultVersion)) liste.push(`${protocole.title} : aucune version recommandée`);
+  protocole.versions.filter((v) => v.id !== protocole.defaultVersion && /routine|pour la plupart|pour tout le monde/i.test(v.useWhen))
+    .forEach((v) => liste.push(`${protocole.title} : la version ${v.name} se présente comme la recommandée`));
   protocole.versions.forEach((version) => {
     etudesAbsentes(version.basedOn, protocole.references).forEach((etude) => liste.push(`${protocole.title}, version ${version.name} : ${etude} absente des références`));
   });
