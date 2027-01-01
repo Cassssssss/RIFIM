@@ -12,7 +12,7 @@ import { Actions, ButtonLink, Meta, MoreMenu, QuietButton, Segmented, formatDate
 import { sectionTitle } from './shared/designSystem';
 import { linkCitations } from '../utils/citations';
 import { forgetOpened, noteOpened } from '../utils/recents';
-import { firstVersion, formatMinutes, optionalOf, parseMinutes, placeText, safeUrl, sequencesOf, totalOf, versionSummaries } from '../utils/protocolVersions';
+import { firstVersion, formatMinutes, optionalOf, parseMinutes, placeText, recommendedVersion, safeUrl, sequencesOf, totalOf, versionSummaries } from '../utils/protocolVersions';
 
 const PARAMETERS = {
   plane: 'Plan', TR: 'TR', TE: 'TE', TI: 'TI', FOV: 'FOV', matrix: 'Matrice', sliceThickness: 'Coupe',
@@ -31,6 +31,8 @@ const Head = styled.header`
   .choice strong { font-size: 1.625rem; font-weight: 600; letter-spacing: -0.02em; }
   .choice small { color: ${({ theme }) => theme.textSecondary}; font-size: 1rem; }
   .when { max-width: 80ch; margin-top: 12px; color: ${({ theme }) => theme.textSecondary}; white-space: pre-line; }
+  .when b { color: ${({ theme }) => theme.accent}; font-weight: 600; }
+  .back { margin-top: 4px; button { min-height: 0; padding: 4px 0; border: 0; background: none; color: ${({ theme }) => theme.primary}; font: inherit; font-weight: 600; cursor: pointer; &:hover { text-decoration: underline; } } @media print { display: none; } }
   .source { margin-top: 6px; b { color: ${({ theme }) => theme.text}; font-weight: 600; } }
   ${Actions} { margin: 16px 0 0; @media print { display: none; } }
   .note { margin-top: 14px; font-size: 0.90625rem; }
@@ -282,6 +284,8 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
   const hasExtra = Boolean(fullest) && fullest.count < all.length;
   const asked = params.get('version');
   const active = asked === 'toutes' && hasExtra ? null : versions.find((v) => v.id === asked) || firstVersion(protocol);
+  const recommended = recommendedVersion(protocol);
+  const onRecommended = Boolean(recommended) && active?.id === recommended.id;
   const shown = sequencesOf(protocol, active?.id);
   const total = formatMinutes(totalOf(shown));
   const optional = formatMinutes(optionalOf(shown));
@@ -394,7 +398,12 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
               {total && <strong>{total}</strong>}
               {optional && <small>{total ? `+ ${optional} si besoin` : `${optional}, si besoin`}</small>}
             </div>
-            {active?.useWhen && <p className="when">{active.useWhen}</p>}
+            {(onRecommended || active?.useWhen) && (
+              <p className="when">{onRecommended && <b>Version recommandée.</b>} {active.useWhen}</p>
+            )}
+            {recommended && !onRecommended && (
+              <p className="when back"><button type="button" onClick={() => choose(recommended.id)}>Voir la version recommandée{recommended.name && ` : ${recommended.name.toLowerCase()}`}</button></p>
+            )}
             <Timeline>
               {[...ordered, ...all.filter((s) => !shown.includes(s))].map((s, i) => (
                 <React.Fragment key={s._id || i}>

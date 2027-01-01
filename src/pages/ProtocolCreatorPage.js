@@ -314,9 +314,10 @@ function ProtocolCreatorPage() {
           <TextButton onClick={addVersion} style={{ marginTop: '0.75rem' }}>Ajouter une version</TextButton>
           {data.versions.length > 1 && (
             <label data-place="defaultVersion" style={{ marginTop: '1rem' }}>
-              <span>Version affichée d'abord</span>
+              <span>Version recommandée</span>
+              <small>Elle s'ouvre en premier et la page dit qu'elle est recommandée.</small>
               <select value={data.defaultVersion || ''} onChange={(e) => set('defaultVersion', e.target.value)}>
-                <option value="">Automatique ({firstVersion({ ...data, defaultVersion: '' })?.name || 'sans nom'})</option>
+                <option value="">Aucune ({firstVersion({ ...data, defaultVersion: '' })?.name || 'sans nom'} s'ouvre en premier)</option>
                 {data.versions.map((v) => <option key={v.id} value={v.id}>{v.name || 'Version sans nom'}</option>)}
               </select>
             </label>

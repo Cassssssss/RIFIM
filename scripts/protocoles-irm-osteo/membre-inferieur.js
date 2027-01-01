@@ -2,14 +2,15 @@ const { image, versions, sequence, ESSR, ref } = require('./outils');
 
 const genou = {
   title: 'IRM du genou, traumatisme et dérangement interne',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Membre Inférieur',
   tags: ['IRM', 'Genou', 'Ménisque', 'LCA'],
   indication: 'Genou douloureux, bloqué ou instable après un traumatisme. On cherche une lésion méniscale, une rupture ligamentaire, une fracture occulte ou une lésion du cartilage.',
-  description: 'Le socle est le même partout : de la densité de protons avec suppression de la graisse (DP FS) dans les trois plans. Il suffit pour la plupart des genoux. Les séquences suivantes servent à préciser un ménisque douteux, un LCA peut-être partiel ou une moelle osseuse anormale.',
+  description: 'Le socle est le même partout : de la densité de protons avec suppression de la graisse (DP FS) dans les trois plans. Les séquences suivantes précisent un ménisque douteux, un LCA peut-être partiel ou une moelle osseuse anormale.',
   versions: versions({
     rapide: 'Traumatisme récent, patient qui a mal ou qui bouge, vacation chargée. Trois plans pour les ménisques, les ligaments, le cartilage et l’œdème osseux.',
-    intermediaire: 'L’examen de routine. Le T1 coûte moins de trois minutes et rattrape un trait de fracture ou une moelle anormale.',
-    ideale: 'Avant une chirurgie, ménisque douteux, suspicion de rupture partielle du LCA, genou déjà opéré.',
+    intermediaire: 'Quand il faut gagner trois minutes. Le T1 rattrape un trait de fracture ou une moelle anormale. Il manque le sagittal DP, qui tranche devant un ménisque douteux.',
+    ideale: 'Pour la plupart des genoux, et à coup sûr avant une chirurgie ou devant un ménisque douteux. L’oblique du LCA n’est pas systématique : il s’ajoute seulement si une rupture partielle est possible, ou après une ligamentoplastie.',
   }, {
     rapide: 'ESSR 2016, réduit aux trois plans DP FS. Pas d’étude trouvée sur cette version exacte : Alaia 2018 et Del Grande 2021 tiennent en 5 minutes avec cinq séquences accélérées.',
     intermediaire: 'ESSR 2016, sans le sagittal DP.',
@@ -84,13 +85,14 @@ const genou = {
 
 const cheville = {
   title: 'IRM de la cheville, entorse et lésion du dôme talien',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Membre Inférieur',
   tags: ['IRM', 'Cheville', 'Entorse', 'Syndesmose'],
   indication: 'Entorse encore douloureuse après six à huit semaines, instabilité, blocages, ou suspicion d’atteinte de la syndesmose.',
   description: 'Les ligaments de la cheville ont chacun leur plan. La version rapide couvre l’os, le dôme talien et le ligament le plus souvent rompu ; l’idéale ajoute les plans qui manquent aux autres.',
   versions: versions({
-    rapide: 'Douleur qui traîne après une entorse simple. Suffit pour l’os, le dôme talien, les tendons et le ligament talo-fibulaire antérieur.',
-    ideale: 'Instabilité chronique avant chirurgie, lésion ostéochondrale à classer, entorse haute du sportif.',
+    rapide: 'Quand il faut faire vite, après une entorse simple. Couvre l’os, le dôme talien, les tendons et le ligament talo-fibulaire antérieur.',
+    ideale: 'Pour la plupart des chevilles, et à coup sûr devant une instabilité ou une lésion ostéochondrale à classer. L’oblique à 45° n’est pas systématique : il s’ajoute seulement si on suspecte une entorse haute.',
   }, {
     rapide: 'ESSR 2016, réduit à trois séquences, une par plan. Pas d’étude trouvée sur cette version exacte.',
     ideale: 'ESSR 2016, sans le sagittal T1. Oblique à 45° : Hermans 2011.',
@@ -161,17 +163,18 @@ const cheville = {
 
 const hanche = {
   title: 'IRM de la hanche, conflit, labrum et ostéonécrose',
+  defaultVersion: 'intermediaire', // recommandée
   anatomicalRegion: 'Membre Inférieur',
   tags: ['IRM', 'Hanche', 'Conflit fémoro-acétabulaire', 'Ostéonécrose'],
   indication: 'Douleur inguinale mécanique de l’adulte jeune (conflit fémoro-acétabulaire, labrum), ou douleur de hanche à radiographie normale (ostéonécrose, fracture occulte).',
   description: 'Deux questions différentes. Pour une douleur sans cause visible, il faut un grand champ. Pour un labrum, il faut un petit champ centré sur une seule hanche.',
   versions: versions({
     rapide: 'Douleur à radiographie normale. Les deux séquences sur le bassin entier cherchent une ostéonécrose, une fracture du col, une fracture sous-chondrale ou une sacro-iliite. La troisième regarde de près la hanche qui fait mal.',
-    intermediaire: 'Suspicion de lésion du labrum ou du cartilage, sans projet chirurgical immédiat.',
+    intermediaire: 'Pour la plupart des hanches de l’adulte jeune : labrum, cartilage ou conflit, sans opération prévue.',
     ideale: 'Conflit fémoro-acétabulaire candidat à la chirurgie. On y retrouve les trois éléments demandés par le consensus de Lisbonne : petit champ unilatéral avec coupes radiaires, mesure de la torsion fémorale, séquence sensible au liquide sur tout le bassin.',
   }, {
     rapide: 'Ross 2019 pour les deux coronales du bassin (fracture occulte après 65 ans). Axial oblique : ESSR 2016.',
-    intermediaire: 'ESSR 2016, avec le T1 étendu à tout le bassin.',
+    intermediaire: 'ESSR 2016, au complet, avec le T1 étendu à tout le bassin.',
     ideale: 'Castro 2021 (accord de Lisbonne) pour les coupes radiaires, la torsion et le bassin entier. Autres plans : ESSR 2016.',
   }),
   acquisitionParameters: {
@@ -246,16 +249,17 @@ const hanche = {
 
 const pied = {
   title: 'IRM du pied diabétique, ostéite et pied de Charcot',
+  defaultVersion: 'ideale', // recommandée
   anatomicalRegion: 'Membre Inférieur',
   tags: ['IRM', 'Pied diabétique', 'Ostéite', 'Charcot'],
   indication: 'Plaie du pied chez un diabétique avec contact osseux ou radiographie douteuse, ou pied rouge et chaud. Il faut dire s’il y a une ostéite, un abcès, un pied de Charcot, ou plusieurs à la fois.',
   description: 'Le STIR trouve l’anomalie et le T1 fait le diagnostic. L’injection ne change presque rien à la détection de l’ostéite, elle sert aux parties molles.',
   versions: versions({
     rapide: 'Question simple : y a-t-il une ostéite sous la plaie ? Pas d’injection, donc réalisable chez l’insuffisant rénal.',
-    ideale: 'Avant un geste chirurgical, suspicion d’abcès ou de nécrose, Charcot et infection intriqués. L’injection n’est pas systématique : elle s’ajoute seulement pour chercher un abcès, une nécrose, ou une infection sur un pied de Charcot.',
+    ideale: 'Pour la plupart des pieds diabétiques, et à coup sûr avant une opération ou quand Charcot et infection sont mêlés. L’injection n’est pas systématique : elle s’ajoute seulement pour chercher un abcès, une nécrose, ou une infection sur un pied de Charcot.',
   }, {
     rapide: 'Kotecha 2020 et Singer 2020 : un T1 et une séquence FS suffisent pour chercher l’ostéite. Petit axe ajouté : ESSR 2016.',
-    ideale: 'ESSR 2016, sans le grand axe T1. Injection réservée à l’infection : Rosskopf 2019.',
+    ideale: 'ESSR 2016, sans le grand axe T1. Rosskopf 2019 propose aussi STIR et T1 sagittaux et deux autres plans, et réserve l’injection à l’infection.',
   }),
   acquisitionParameters: {
     position: 'Décubitus ventral, pied à plat dans l’antenne, ou décubitus dorsal si le patient ne tient pas.',

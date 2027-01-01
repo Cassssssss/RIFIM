@@ -39,8 +39,14 @@ export function versionSummaries(protocol) {
   });
 }
 
+/** La version que l'auteur recommande, s'il en a désigné une et qu'il y a un choix à faire. */
+export function recommendedVersion(protocol) {
+  const versions = protocol?.versions || [];
+  return (versions.length > 1 && versions.find((v) => v.id === protocol.defaultVersion)) || null;
+}
+
 /**
- * La version montrée à l'ouverture : celle choisie par l'auteur, sinon celle de routine.
+ * La version montrée à l'ouverture : celle que l'auteur recommande, sinon celle de routine.
  * À défaut, celle du milieu quand il y en a au moins trois ; avec deux, la plus complète, pour ne rien cacher.
  */
 export function firstVersion(protocol) {
