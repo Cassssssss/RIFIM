@@ -73,6 +73,12 @@ function defauts(protocole) {
   protocole.versions.forEach((version) => {
     etudesAbsentes(version.basedOn, protocole.references).forEach((etude) => liste.push(`${protocole.title}, version ${version.name} : ${etude} absente des références`));
   });
+  // Une version plus complète reprend toutes les séquences de la précédente.
+  protocole.sequences.forEach((sequence) => {
+    const premiere = protocole.versions.findIndex((v) => sequence.versions.includes(v.id));
+    protocole.versions.slice(premiere).filter((v) => !sequence.versions.includes(v.id))
+      .forEach((v) => liste.push(`${protocole.title}, « ${sequence.name} » : absente de la version ${v.name}`));
+  });
   protocole.sequences.forEach((sequence) => {
     const ou = `${protocole.title}, « ${sequence.name} »`;
     if (!/(19|20)\d\d/.test(sequence.basedOn || '')) liste.push(`${ou} : aucune étude citée`);

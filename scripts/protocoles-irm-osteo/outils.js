@@ -46,6 +46,14 @@ const ESSR = (feuille, titre) => ({
   url: `https://www.essr.org/content-essr/uploads/2016/10/ESSR-MRI-Protocols-${feuille}.pdf`,
 });
 
+const ACR = (numero, titre, annee) => ({
+  title: `Practice parameter, IRM : ${titre}`,
+  authors: 'American College of Radiology et sociétés associées',
+  journal: 'ACR',
+  year: annee,
+  url: `https://gravitas.acr.org/PPTS/GetDocumentView?docId=${numero}`,
+});
+
 const ref = (authors, title, journal, year, doi) => ({ title, authors, journal, year, url: `https://doi.org/${doi}` });
 
-module.exports = { image, versions, sequence, ESSR, ref };
+module.exports = { image, versions, sequence, ESSR, ACR, ref };
