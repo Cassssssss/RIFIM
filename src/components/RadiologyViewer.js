@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useContext, useRef, memo, useMemo } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { ThemeContext, ThemeProvider } from 'styled-components';
-import { Box, Eye, FileText, ImageOff, X } from 'lucide-react';
+import { Box, Eye, FileText, ImageOff, MonitorUp, X } from 'lucide-react';
 import axios from '../utils/axiosConfig';
 import styles from './RadiologyViewer.module.css';
 import ViewerSettings from './ViewerSettings';
@@ -11,6 +11,7 @@ import WindowedImage from './WindowedImage';
 import WindowControls from './WindowControls';
 import ErrorMessage from './ErrorMessage';
 import LoadingSpinner from './LoadingSpinner';
+import { say } from './shared/Dialogs';
 import CaseNav, { viewerPath } from './CaseNav';
 import AnswerPanel from './AnswerPanel';
 import SliceMarks from './SliceMarks';
@@ -23,6 +24,7 @@ import { isCtDensity } from '../utils/density';
 import { adjustWindow } from '../utils/windowing';
 import { guessAcquisition, MIN_SLICES } from '../utils/volume';
 import { isShortcut, PLANE_KEYS } from '../utils/keyboard';
+import { openInPacs } from '../utils/pacs';
 import useDoubleClick from '../utils/useDoubleClick';
 import useMarks from '../utils/useMarks';
 import useStored from '../utils/useStored';
@@ -1431,6 +1433,8 @@ function RadiologyViewer({ caseId, containerRef, viewMode, setViewMode }) {
   }
 
   const showsNativeSize = mprFolder ? mprNativeSize : nativeSize;
+  // L'image de la vue principale : c'est elle que l'on retrouve en ouvrant le PACS.
+  const shownImage = () => displayedImages.current[enlarged?.side || { 1: 'single', 2: 'left' }[viewMode] || 'topLeft'] || { folder: mainFolder, index: 0 };
   const canOpenMpr = (currentCase.images?.[mainFolder]?.length || 0) >= MIN_SLICES;
   // Un DICOM indique son plan et son échelle ; pour un JPG, le plan se devine à son nom et se corrige dans les outils.
   const isJpgMpr = Boolean(mprFolder) && !currentCase.images[mprFolder].every(usesDensity);
@@ -1569,6 +1573,17 @@ function RadiologyViewer({ caseId, containerRef, viewMode, setViewMode }) {
               onClick={() => (mprFolder ? setMprFolder(null) : openMpr(mainFolder))}
             >
               <Box size={16} aria-hidden="true" /> {mprFolder ? 'Quitter le MPR' : 'MPR'}
+            </button>
+          )}
+          {!isMobile && (
+            <button
+              type="button"
+              className={styles.responseButton}
+              disabled={!currentCase.images?.[mainFolder]?.length}
+              title="Ouvrir cet examen dans PACS Cassou, sur cet ordinateur"
+              onClick={() => openInPacs(currentCase, shownImage(), (message) => say(message, { error: true }))}
+            >
+              <MonitorUp size={16} aria-hidden="true" /> PACS
             </button>
           )}
           {!mprFolder && (
