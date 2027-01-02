@@ -10,7 +10,7 @@ const coiffe = {
   versions: versions({
     rapide: 'Rupture ou pas ? Trois plans FS répondent et donnent la taille et la rétraction. Si la machine sait faire du Dixon, l’utiliser sur le sagittal : l’image en phase montre la graisse des muscles sans rallonger l’examen. Sans T1, elle ne suffit pas avant une opération.',
     intermediaire: 'Pour la plupart des épaules, y compris avant une opération. Un seul coronal suffit de base. Le deuxième, en T2, s’ajoute seulement si le tendon reste douteux : c’est la version idéale.',
-    ideale: 'Doute entre tendinose et rupture partielle, ou désaccord entre la clinique et une première imagerie. Le deuxième coronal, en T2, efface l’angle magique. L’écho de gradient n’est pas systématique : il s’ajoute seulement si on suspecte une calcification.',
+    ideale: 'Doute entre tendinose et rupture partielle, ou désaccord entre la clinique et une première imagerie. Le deuxième coronal, en T2, efface l’angle magique.',
   }, {
     rapide: 'ESSR 2016, réduit aux trois plans DP FS. Herrmann 2024 fait presque pareil en 5 minutes, avec un coronal T1 en plus.',
     intermediaire: 'HAS 2026 : trois plans avec suppression de graisse et un sagittal T1, le minimum avant une opération. La HAS les demande en T2 FS ; la DP FS à TE 40–60 vient d’ESSR 2016, qui ajoute un coronal T2.',
@@ -61,7 +61,7 @@ const coiffe = {
       'À TE long, l’angle magique disparaît et la tendinose pâlit, alors que le liquide reste blanc. Un hypersignal franc qui persiste ici est une rupture.',
       '',
       [image('coiffe-t2-cor', 'Avant, puis trois jours après la réparation d’une rupture rétractée.')]),
-    sequence('Axial T2* en écho de gradient', '2min', 'l',
+    sequence('Axial T2* en écho de gradient', '2min', 'il',
       'ESSR 2016 : séquence en option.',
       { plane: 'Axial', TR: '400–600', TE: '15–20', flipAngle: '20–30', FOV: '160', sliceThickness: '3' },
       'Les calcifications et l’hémosidérine y creusent un vide de signal que les autres séquences masquent.',
@@ -98,11 +98,11 @@ const instabilite = {
   versions: versions({
     rapide: 'Sans injection. Dans les jours qui suivent une luxation, l’hémarthrose distend la capsule et remplace le contraste. C’est aussi la solution quand l’arthrographie n’est pas possible.',
     intermediaire: 'Pour la plupart des instabilités, à distance de la luxation : l’arthro-IRM standard.',
-    ideale: 'Arthro-IRM complète : avant chirurgie, en cas de récidive, ou quand l’arthro-IRM standard est normale malgré une histoire typique.',
+    ideale: 'Arthro-IRM complète : avant chirurgie, ou en cas de récidive, pour mesurer la perte osseuse.',
   }, {
     rapide: 'Chetouani 2010 pour l’IRM sans injection juste après la luxation. Séquences : ESSR 2016.',
-    intermediaire: 'ESSR 2016 (fiche arthro-IRM), avec un sagittal T1 au lieu de la DP FS et un axial T1 en FS (Chang 2023).',
-    ideale: 'ESSR 2016 (fiche arthro-IRM), avec les mêmes changements que l’intermédiaire. L’ABER y est aussi en option (Schreinemachers 2009). T1 3D pour la perte osseuse : Gyftopoulos 2014.',
+    intermediaire: 'ESSR 2016 (fiche arthro-IRM), avec un sagittal T1 au lieu de la DP FS et un axial T1 en FS (Chang 2023). L’ABER y est en option (Schreinemachers 2009).',
+    ideale: 'ESSR 2016 (fiche arthro-IRM), avec les mêmes changements que l’intermédiaire. T1 3D pour la perte osseuse : Gyftopoulos 2014.',
   }),
   acquisitionParameters: {
     position: 'Décubitus dorsal, bras le long du corps en légère rotation externe. Pour l’ABER, main derrière la tête, coude vers l’extérieur.',
@@ -150,8 +150,8 @@ const instabilite = {
       'Contraste sous le labrum supérieur en cas de SLAP, fuite par une brèche capsulaire, passage dans une rupture de la face profonde de la coiffe.',
       '',
       [image('instabilite-hagl', 'Lésion HAGL ancienne chez un lanceur de 27 ans. Sans injection, le ligament est seulement irrégulier. En arthro-IRM, le contraste s’échappe et le ligament est rétracté.')]),
-    sequence('ABER T1 FS', '3min 30s', 'l',
-      'Schreinemachers 2009 : aussi fiable que l’arthro-IRM standard pour le labrum antéro-inférieur. En option dans ESSR 2016 et Chang 2023.',
+    sequence('ABER T1 FS', '3min 30s', 'il',
+      'Altmann 2023 (synthèse, 724 patients) : ajoutée à l’arthro-IRM standard, elle fait passer la sensibilité pour le labrum antérieur de 81 à 92 %. Schreinemachers 2009 la trouvait seulement aussi fiable. En option dans ESSR 2016 et Chang 2023.',
       { plane: 'Axial oblique, dans l’axe de l’humérus en abduction et rotation externe', TR: '500–700', TE: '10–20', FOV: '180', sliceThickness: '3' },
       'Main derrière la tête, le ligament gléno-huméral inférieur se tend et tire sur le labrum. Une lésion de Perthes, que le périoste intact maintient en place, ne se voit parfois que dans cette position.',
       'Compter trois à cinq minutes de plus pour repositionner. Arrêter si le patient sent l’épaule partir.',
@@ -178,6 +178,7 @@ const instabilite = {
     'Luxation postérieure : tout s’inverse. Regarder le labrum postérieur et l’encoche sur la face antérieure de la tête.',
   ],
   references: [
+    ref('Altmann S et al.', 'ABER position in direct MR arthrography of the shoulder: useful adjunct or waste of imaging time?', 'Rofo', 2023, '10.1055/a-2005-0206'),
     ESSR('Shoulder', 'épaule'),
     ref('Schreinemachers SA et al.', 'Is a single direct MR arthrography series in ABER position as accurate in detecting anteroinferior labroligamentous lesions as conventional MR arthrography?', 'Skeletal Radiol', 2009, '10.1007/s00256-009-0692-z'),
     ref('Shaha JS et al.', 'Redefining “critical” bone loss in shoulder instability', 'Am J Sports Med', 2015, '10.1177/0363546515578250'),
@@ -201,7 +202,7 @@ const poignet = {
   }, {
     rapide: 'Moreno Ramos 2013 : coronal T1 et coronal T2 FS, remplacé ici par une DP FS.',
     intermediaire: 'ACR 2022 : ces quatre séquences, pour la plupart des indications. ESSR 2016 y ajoute un sagittal T1 et une 3D.',
-    ideale: 'ESSR 2016, sans le sagittal T1. 3D : Götestrand 2022 ; ACR 2022 la propose en plus des coupes 2D ou à leur place.',
+    ideale: 'ESSR 2016, sans le sagittal T1. 3D : Banjar 2021 et Götestrand 2022 ; ACR 2022 la propose en plus des coupes 2D ou à leur place.',
   }),
   acquisitionParameters: {
     position: 'Décubitus ventral, bras tendu au-dessus de la tête, paume vers le bas (« superman »), pour amener le poignet au centre de l’aimant. Si le patient ne tient pas, bras le long du corps.',
@@ -247,7 +248,7 @@ const poignet = {
         image('poignet-tfcc-anse', 'Lambeau du TFCC déplacé dans l’espace ulno-carpien.'),
       ]),
     sequence('Coronal DP FS 3D isotropique', '4min', 'l',
-      'Götestrand 2022 : ligaments mieux vus en 3D qu’en 2D à 3 T (18 volontaires sains). ACR 2022 : en plus des coupes 2D, ou à leur place.',
+      'Banjar 2021 : chez 99 patients à 3 T, l’attache ulnaire du TFCC se voit mieux en 3D qu’en 2D. Götestrand 2022 : même résultat pour les ligaments (18 volontaires sains). ACR 2022 : en plus des coupes 2D, ou à leur place.',
       { plane: 'Coronal, reformaté dans l’axe de chaque ligament', TR: '1000–1500', TE: '30–40', FOV: '90', sliceThickness: '0,5–0,6' },
       'Les ligaments du carpe mesurent 2 à 3 mm. Des coupes de 0,5 mm limitent le volume partiel et se reformatent dans l’axe du ligament.',
       '',
@@ -263,6 +264,7 @@ const poignet = {
     'Pour l’arthro-IRM : infection au point de ponction, allergie au produit injecté.',
   ],
   limitations: [
+    'Pseudarthrose du scaphoïde à opérer : une injection intraveineuse est la meilleure façon de juger si le pôle proximal est encore vivant (Dietrich 2026, 82 % d’accord entre 28 experts).',
     'Une IRM simple normale n’élimine pas une rupture du scapho-lunaire : 42 % de sensibilité en pratique courante, chez 864 patients vérifiés en arthroscopie (Spodzieja 2026).',
     'Les perforations centrales du TFCC sont banales après 50 ans et souvent sans rapport avec la douleur.',
     'Hors de l’antenne dédiée, ou bras le long du corps, la suppression de graisse devient inégale. Passer au Dixon ou au STIR.',
@@ -275,6 +277,8 @@ const poignet = {
     ref('Boer BC et al.', 'MR arthrography is slightly more accurate than conventional MRI in detecting TFCC lesions of the wrist', 'Eur J Orthop Surg Traumatol', 2018, '10.1007/s00590-018-2215-x'),
     ref('Hafezi-Nejad N et al.', 'Scapholunate interosseous ligament tears: diagnostic performance of 1.5 T, 3 T MRI, and MR arthrography', 'Acad Radiol', 2016, '10.1016/j.acra.2016.04.006'),
     ref('Moreno Ramos MD et al.', 'Analysis of the management of occult fractures of the scaphoid through early magnetic resonance imaging (en espagnol)', 'Radiologia', 2013, '10.1016/j.rx.2011.06.012'),
+    ref('Banjar M et al.', 'Comparison of visibility of ulnar sided triangular fibrocartilage complex (TFCC) ligaments between isotropic three-dimensional and two-dimensional high-resolution FSE MR images', 'Eur J Radiol', 2021, '10.1016/j.ejrad.2020.109418'),
+    ref('Dietrich TJ et al.', 'Interdisciplinary consensus statements on imaging of scaphoid fractures', 'Eur Radiol', 2026, '10.1007/s00330-026-12629-x'),
     ref('Götestrand S et al.', 'Visualization of wrist ligaments with 3D and 2D magnetic resonance imaging at 3 Tesla', 'Acta Radiol', 2022, '10.1177/0284185121994044'),
   ],
 };

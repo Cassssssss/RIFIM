@@ -120,9 +120,9 @@ const sacroIliaques = {
       [image('si-oedeme', 'Sacro-iliite droite active. Érosions qui élargissent l’interligne en T1, œdème des deux berges en STIR.')]),
     sequence('Semi-axial STIR', '3min 30s', 'rl',
       'Lambert 2024 : une des quatre séquences du minimum ASAS-SPARTAN.',
-      { plane: 'Axial oblique, perpendiculaire au semi-coronal', TR: '3500–5000', TE: '40–60', TI: '140–150 ms à 1,5 T', FOV: '260', sliceThickness: '4' },
+      { plane: 'Axial oblique, perpendiculaire au semi-coronal', TR: '3500–5000', TE: '40–60', TI: '140–150 ms à 1,5 T', FOV: '260–380', sliceThickness: '4' },
       'Un œdème vu dans deux plans est un vrai œdème. Ce plan sépare aussi la partie articulaire de la partie ligamentaire, où vaisseaux et insertions donnent de faux positifs.',
-      '',
+      'Si possible, élargir le champ à tout le bassin, de la symphyse aux hanches : le consensus le suggère, pour voir une ostéite du pubis, une hanche ou une insertion enflammée.',
       [image('si-axial-stir', 'Œdème des deux berges de la sacro-iliaque droite chez un patient atteint de rhumatisme psoriasique.')]),
     sequence('Semi-coronal T1 3D en coupes fines', '4min', 'l',
       'Lambert 2024 : une des quatre séquences du minimum ASAS-SPARTAN.',
@@ -159,7 +159,7 @@ const tumeur = {
     ideale: 'Toute masse suspecte ou indéterminée, et tout bilan avant biopsie ou chirurgie.',
   }, {
     rapide: 'Noebauer-Huhmann 2024 (recommandations ESSR), sans le T1 en grand axe qu’elles demandent.',
-    ideale: 'Noebauer-Huhmann 2024 (recommandations ESSR). La diffusion y est aussi facultative.',
+    ideale: 'Noebauer-Huhmann 2024 (recommandations ESSR). La diffusion et la séquence dynamique y sont une aide, pas une obligation.',
   }),
   acquisitionParameters: {
     position: 'Selon le siège, masse au centre de l’aimant. Ne pas l’écraser : décubitus ventral si elle est postérieure.',
@@ -170,7 +170,7 @@ const tumeur = {
       used: true,
       agent: 'Gadolinium macrocyclique, version idéale seulement.',
       dose: '0,1 mmol/kg, à 2 ou 3 ml/s, puis 20 ml de sérum.',
-      injectionProtocol: 'Intraveineuse, pendant la séquence de perfusion. Les T1 FS tardifs suivent aussitôt.',
+      injectionProtocol: 'Intraveineuse. Si la séquence dynamique est faite, injecter pendant qu’elle tourne. Les T1 FS suivent aussitôt.',
     },
   },
   sequences: [
@@ -213,16 +213,16 @@ const tumeur = {
       '',
       [image('tumeur-myxoide', 'Liposarcome myxoïde de bas grade : ADC élevé malgré la malignité.')], 'doute persistant entre bénin et malin'),
     sequence('Axial T1 dynamique pendant l’injection', '4min', 'l',
-      'Noebauer-Huhmann 2024 : aide à séparer bénin et malin, et à choisir où biopsier.',
+      'Noebauer-Huhmann 2024 : aide à séparer bénin et malin, et à choisir où biopsier. Dodin 2021 (288 patients) : n’ajoute rien quand l’image classique suffit à conclure.',
       { plane: 'Axial, centré sur la partie charnue', TR: 'le plus court', TE: 'le plus court', FOV: '200–260', sliceThickness: '4', others: 'Une phase toutes les 5 à 10 s' },
       'Un rehaussement précoce et rapide va plutôt avec la malignité, sans la prouver. L’intérêt pratique est de montrer la partie vivante de la masse, celle qu’il faut biopsier.',
       '',
-      [image('tumeur-perfusion', 'La même tumeur en T1 FS injecté, puis sur la carte de perfusion. Le contraste passe le plus vite dans la zone rouge.')]),
+      [image('tumeur-perfusion', 'La même tumeur en T1 FS injecté, puis sur la carte de perfusion. Le contraste passe le plus vite dans la zone rouge.')], 'hésitation entre bénin et malin, ou zone à biopsier à choisir'),
     sequence('T1 FS après injection, axial et grand axe', '5min', 'l',
       'Noebauer-Huhmann 2024 : protocole ESSR, après injection.',
       { plane: 'Axial et grand axe', TR: '500–700', TE: '10–20', FOV: '160–220 puis 300–400', sliceThickness: '4' },
       'Sépare la tumeur solide de la nécrose et du kyste. Si la masse était déjà blanche en T1, soustraire l’image d’avant injection : sinon on prend du sang pour un rehaussement.',
-      '',
+      'Faire le même T1 FS axial juste avant l’injection : sans lui, pas de soustraction possible.',
       [image('tumeur-gado', 'Liposarcome dédifférencié du bras. Rehaussement intense autour d’une nécrose centrale, et extension le long du fascia (flèches).')]),
   ],
   limitations: [
@@ -233,6 +233,7 @@ const tumeur = {
   ],
   references: [
     ref('Noebauer-Huhmann IM et al.', 'Soft tissue tumor imaging in adults: European Society of Musculoskeletal Radiology guidelines 2023, overview and primary local imaging', 'Eur Radiol', 2024, '10.1007/s00330-023-10425-5'),
+    ref('Dodin G et al.', 'Added-value of advanced magnetic resonance imaging to conventional morphologic analysis for the differentiation between benign and malignant non-fatty soft-tissue tumors', 'Eur Radiol', 2021, '10.1007/s00330-020-07190-0'),
   ],
 };
 

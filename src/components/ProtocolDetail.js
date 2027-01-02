@@ -8,11 +8,11 @@ import { ask, say } from './shared/Dialogs';
 import LoadingSpinner from './LoadingSpinner';
 import ErrorMessage from './ErrorMessage';
 import RatingStars from './RatingStars';
-import { Actions, ButtonLink, Meta, MoreMenu, QuietButton, Segmented, formatDate } from './shared/Page';
+import { Actions, Button, ButtonLink, Meta, MoreMenu, QuietButton, Segmented, formatDate } from './shared/Page';
 import { sectionTitle } from './shared/designSystem';
 import { linkCitations } from '../utils/citations';
 import { forgetOpened, noteOpened } from '../utils/recents';
-import { firstVersion, formatMinutes, optionalOf, parseMinutes, placeText, recommendedVersion, safeUrl, sequencesOf, totalOf, versionSummaries } from '../utils/protocolVersions';
+import { firstVersion, formatMinutes, needsReview, optionalOf, parseMinutes, placeText, recommendedVersion, safeUrl, sequencesOf, totalOf, versionSummaries } from '../utils/protocolVersions';
 
 const PARAMETERS = {
   plane: 'Plan', TR: 'TR', TE: 'TE', TI: 'TI', FOV: 'FOV', matrix: 'Matrice', sliceThickness: 'Coupe',
@@ -38,6 +38,21 @@ const Head = styled.header`
   .note { margin-top: 14px; font-size: 0.90625rem; }
   @media (max-width: 900px) { padding: 14px 16px 22px; }
   @media print { padding: 0 0 12px; }
+`;
+
+// En haut de la page tant que l'auteur n'a pas vérifié le protocole.
+const Review = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 14px 40px;
+  background: color-mix(in srgb, ${({ theme }) => theme.warning} 15%, transparent);
+  p { flex: 1 1 320px; max-width: 68ch; }
+  b { color: ${({ theme }) => theme.warning}; font-weight: 650; }
+  @media (max-width: 900px) { margin-top: 10px; padding: 14px 16px; }
+  @media print { display: none; }
 `;
 
 // La durée de l'examen, séquence par séquence : un bloc par séquence, de largeur
@@ -69,6 +84,9 @@ const Timeline = styled.div`
   b { flex: none; font-weight: 600; opacity: 0.75; }
   i { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-style: normal; hyphens: auto; }
   @container (max-width: 80px) {
+    button > span { gap: 4px; padding: 8px 6px; font-size: 0.75rem; }
+  }
+  @container (max-width: 65px) {
     i { display: none; }
     button > span { justify-content: center; align-items: center; padding: 0; }
     b { opacity: 1; }
@@ -76,7 +94,7 @@ const Timeline = styled.div`
   button[data-optional='true'] { border: 1.5px dashed ${({ theme }) => theme.navActive}; background: transparent; color: ${({ theme }) => theme.text}; &:hover { filter: none; background: ${({ theme }) => theme.selected}; } }
   .plus { align-self: center; flex: none; padding: 0 9px; color: ${({ theme }) => theme.textSecondary}; font-size: 1.375rem; line-height: 1; }
   button[data-off='true'] { border: 0; flex: 0 0 11px !important; background: ${({ theme }) => theme.border}; > span { display: none; } }
-  @media (max-width: 700px) { button { height: 36px; border-radius: 7px; } .plus { padding: 0 4px; } }
+  @media (max-width: 700px) { button { height: 50px; border-radius: 7px; } button > span { padding: 7px 6px; } i { -webkit-line-clamp: 2; } .plus { padding: 0 4px; } }
   @media print { display: none; }
 `;
 
@@ -100,6 +118,8 @@ const Summary = styled.table`
   small { display: block; color: ${({ theme }) => theme.textSecondary}; font-size: 0.90625rem; font-weight: 400; }
   .brief { display: none; }
   tr.extra { cursor: default; &:hover { background: none; } td { padding: 18px 0 6px 8px; font-weight: 600; } span { color: ${({ theme }) => theme.textSecondary}; font-weight: 400; } }
+  tr.split > * { padding-bottom: 2px; border-bottom: 0; }
+  tr.condition td { padding-top: 0; color: ${({ theme }) => theme.textSecondary}; font-size: 0.90625rem; }
   em { color: ${({ theme }) => theme.accent}; font-style: normal; font-weight: 600; }
   @container (max-width: 660px) { thead small { display: block; margin: 0; } }
   @container (max-width: 540px) {
@@ -247,6 +267,7 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
   const [protocol, setProtocol] = useState(initial?.sequences ? initial : null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
   const sequenceRefs = useRef({});
   const loaded = useRef(onLoaded);
   loaded.current = onLoaded;
@@ -338,6 +359,21 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
       say("Le protocole n'a pas pu être copié.", { error: true });
     }
   };
+  const approve = async () => {
+    setSaving(true);
+    try {
+      await axios.patch(`/protocols/${id}`, { status: 'Validé' });
+      const checked = { ...protocol, status: 'Validé' };
+      setProtocol(checked);
+      onLoaded?.(checked, true);
+      say('Protocole vérifié. Il est maintenant rangé avec les autres.');
+    } catch (err) {
+      console.error('Erreur lors de la validation:', err);
+      say("La vérification n'a pas pu être enregistrée.", { error: true });
+    } finally {
+      setSaving(false);
+    }
+  };
   const remove = async () => {
     if (!await ask({ title: `Supprimer « ${protocol.title} » ?`, text: 'Cette action est définitive.', confirm: 'Supprimer', danger: true })) return;
     try {
@@ -381,6 +417,12 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
 
   return (
     <>
+      {isOwner && needsReview(protocol) && (
+        <Review>
+          <p><b>À vérifier.</b> Relis le texte, les images et les réglages. Ce bandeau disparaît quand tu confirmes.</p>
+          <Button onClick={approve} disabled={saving}>C'est vérifié</Button>
+        </Review>
+      )}
       <Head>
         <h1>{protocol.title}</h1>
         {protocol.indication && <p className="indication">{protocol.indication}</p>}
@@ -429,17 +471,17 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
                   {ordered.map((s, i) => (
                     <React.Fragment key={s._id || i}>
                       {s === extra[0] && common.length > 0 && <tr className="extra"><td colSpan={settings.length + (hasPlane ? 4 : 3)}>En plus, selon le patient</td></tr>}
-                      <tr onClick={() => show(s)}>
+                      <tr className={s.onlyIf && 'split'} onClick={() => show(s)}>
                         <td className="n">{i + 1}</td>
                         <th scope="row">
                           <button type="button">{s.name || `Séquence ${i + 1}`}</button>
-                          {s.onlyIf && <small><em>Seulement si</em> {s.onlyIf}</small>}
                           <small className="brief">{briefOf(s.technicalParameters)}</small>
                         </th>
                         {hasPlane && <td className="wide plane">{cellOf('plane', s.technicalParameters?.plane)}</td>}
                         <td className="time">{formatMinutes(parseMinutes(s.duration)) || s.duration}</td>
                         {settings.map(([key]) => <td key={key} className="wide">{cellOf(key, s.technicalParameters?.[key])}</td>)}
                       </tr>
+                      {s.onlyIf && <tr className="condition" onClick={() => show(s)}><td /><td colSpan={settings.length + (hasPlane ? 3 : 2)}><em>Seulement si</em> {s.onlyIf}</td></tr>}
                     </React.Fragment>
                   ))}
                 </tbody>
@@ -460,7 +502,7 @@ export default function ProtocolDetail({ id, initial, opened, onLoaded, onCopied
         </Actions>
         <Meta className="note" items={[
           placeText(protocol),
-          protocol.status && (protocol.status === 'Brouillon' ? 'Brouillon, à relire avant usage' : protocol.status),
+          protocol.status && ({ Brouillon: 'Brouillon, à relire avant usage', 'En révision': 'À vérifier avant usage' }[protocol.status] || protocol.status),
           !isOwner && protocol.user?.username && `Par ${protocol.user.username}`,
           protocol.updatedAt && `Modifié le ${formatDate(protocol.updatedAt)}`,
         ]} />
