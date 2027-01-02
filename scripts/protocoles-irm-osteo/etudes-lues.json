@@ -1,0 +1,802 @@
+{
+  "IRM du genou, traumatisme et dérangement interne": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ACR 2025",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Shakoor 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1002/jmri.26713"
+    },
+    {
+      "etude": "Walter 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1148/radiol.241249"
+    },
+    {
+      "etude": "Goyal 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-026-05309-w"
+    },
+    {
+      "etude": "Nonaka 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1177/03635465241290516"
+    },
+    {
+      "etude": "Yao 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.7507/1002-1892.202406059"
+    }
+  ],
+  "IRM de l’épaule, coiffe des rotateurs": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ACR 2024",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Liu 2020",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1097/md.0000000000019579"
+    },
+    {
+      "etude": "Huang 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1186/s13018-019-1460-y"
+    },
+    {
+      "etude": "Altmann 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1055/a-2005-0206"
+    },
+    {
+      "etude": "Vosshenrich 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1148/radiol.241351"
+    },
+    {
+      "etude": "ACR 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2023.02.017"
+    },
+    {
+      "etude": "Suh 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-018-5604-y"
+    }
+  ],
+  "IRM et arthro-IRM de l’épaule, instabilité": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ACR 2024",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Alentorn-Geli 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1002/ksa.70336"
+    },
+    {
+      "etude": "Ajuied 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00402-018-2894-0"
+    },
+    {
+      "etude": "Tian 2013",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.ejrad.2012.11.038"
+    },
+    {
+      "etude": "Altmann 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1055/a-2005-0206"
+    },
+    {
+      "etude": "Elbadry 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.arthro.2025.01.048"
+    },
+    {
+      "etude": "Mendes 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-025-05029-7"
+    },
+    {
+      "etude": "Kimura 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jse.2025.02.046"
+    },
+    {
+      "etude": "Hurley 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.arthro.2024.04.035"
+    }
+  ],
+  "IRM du poignet, scaphoïde, ligaments et TFCC": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Dietrich 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1007/s00330-026-12629-x"
+    },
+    {
+      "etude": "Kanavaki 2016",
+      "lu": "résumé",
+      "lien": "https://pubmed.ncbi.nlm.nih.gov/27381614/"
+    },
+    {
+      "etude": "Beg 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1142/s2424835525500705"
+    },
+    {
+      "etude": "Hafezi-Nejad 2016",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.acra.2016.04.006"
+    },
+    {
+      "etude": "Treiser 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1055/s-0038-1629911"
+    },
+    {
+      "etude": "Huflage 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-021-08024-3"
+    },
+    {
+      "etude": "Banjar 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.ejrad.2020.109418"
+    },
+    {
+      "etude": "Zhang 2025",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1007/s00256-024-04842-w"
+    }
+  ],
+  "IRM de la hanche, conflit, labrum et ostéonécrose": [
+    {
+      "etude": "Castro 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-020-07501-5"
+    },
+    {
+      "etude": "Hölmich 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1002/ksa.70565"
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Huang 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1097/md.0000000000032963"
+    },
+    {
+      "etude": "Zhang 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1186/s13018-022-02981-1"
+    },
+    {
+      "etude": "Ross 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-018-3004-7"
+    },
+    {
+      "etude": "Varada 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-020-03405-z"
+    }
+  ],
+  "IRM de la cheville, entorse et lésion du dôme talien": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Kim 2017",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.16.16985"
+    },
+    {
+      "etude": "Kim 2012",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1053/j.jfas.2011.12.002"
+    },
+    {
+      "etude": "Park 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.crad.2014.12.008"
+    },
+    {
+      "etude": "Srikhum 2013",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-012-1550-y"
+    },
+    {
+      "etude": "Lee 2017",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.17.17873"
+    },
+    {
+      "etude": "Zubler 2017",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-016-4696-5"
+    },
+    {
+      "etude": "Walter 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.17.18503"
+    }
+  ],
+  "IRM lombaire, lomboradiculalgie": [
+    {
+      "etude": "Hutchins 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2021.08.002"
+    },
+    {
+      "etude": "ACR 2023",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Kajdi 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-025-04945-y"
+    },
+    {
+      "etude": "Gupta 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.4103/0974-8237.151582"
+    },
+    {
+      "etude": "Lee 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-019-06584-z"
+    },
+    {
+      "etude": "Passavanti 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-020-03488-8"
+    },
+    {
+      "etude": "Graul 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1177/2192568220941821"
+    }
+  ],
+  "IRM des sacro-iliaques, spondyloarthrite axiale": [
+    {
+      "etude": "Lambert 2024",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1136/ard-2024-225882"
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Sung 2017",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1259/bjr.20170090"
+    },
+    {
+      "etude": "van Onna 2014",
+      "lu": "résumé",
+      "lien": "https://pubmed.ncbi.nlm.nih.gov/24428976/"
+    },
+    {
+      "etude": "Krabbe 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-024-04669-5"
+    },
+    {
+      "etude": "Herregods 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-026-12709-y"
+    },
+    {
+      "etude": "Bray 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1093/rheumatology/kez173"
+    }
+  ],
+  "IRM du pied diabétique, ostéite et pied de Charcot": [
+    {
+      "etude": "ACR 2025",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Johnson 2009",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.08.1376"
+    },
+    {
+      "etude": "Wudhikulprapan 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.crad.2024.07.015"
+    },
+    {
+      "etude": "Diez 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.ejrad.2020.109299"
+    },
+    {
+      "etude": "Wukich 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1002/dmrr.3646"
+    },
+    {
+      "etude": "Sax 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-020-03396-x"
+    },
+    {
+      "etude": "Baker 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2025.08.031"
+    }
+  ],
+  "IRM d’une masse des parties molles": [
+    {
+      "etude": "Noebauer-Huhmann 2024",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1007/s00330-023-10425-5"
+    },
+    {
+      "etude": "ACR 2025",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Dodin 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-020-07190-0"
+    },
+    {
+      "etude": "Garner 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2023.02.009"
+    },
+    {
+      "etude": "Korthaus 2022",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.3390/tomography8030131"
+    }
+  ],
+  "IRM du coude, tendons, ligaments et nerf ulnaire": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ACR 2026",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ACR 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2022.09.022"
+    },
+    {
+      "etude": "Tiegs-Heiden 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-020-03633-3"
+    },
+    {
+      "etude": "Schenkels 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jse.2020.05.014"
+    },
+    {
+      "etude": "Aggarwal 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.crad.2023.12.018"
+    },
+    {
+      "etude": "Lund 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.21.25608"
+    },
+    {
+      "etude": "Kim 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-022-03990-1"
+    }
+  ],
+  "IRM des doigts et du pouce, traumatisme": [
+    {
+      "etude": "ACR 2023",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Rashidi 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-020-07666-z"
+    },
+    {
+      "etude": "Orbenes 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00402-025-05923-8"
+    },
+    {
+      "etude": "Lee 2023",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.3348/jksr.2022.0123"
+    },
+    {
+      "etude": "Bayer 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-014-2002-7"
+    },
+    {
+      "etude": "Bayer 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-024-04671-x"
+    },
+    {
+      "etude": "Vicentini 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-025-04992-5"
+    }
+  ],
+  "IRM des mains, rhumatisme inflammatoire débutant": [
+    {
+      "etude": "Kirchgesner 2022",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.5334/jbsr.2692"
+    },
+    {
+      "etude": "Kirchgesner 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.ejrad.2020.109412"
+    },
+    {
+      "etude": "Boeren 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-022-04238-8"
+    },
+    {
+      "etude": "Frenken 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.3390/diagnostics12020465"
+    },
+    {
+      "etude": "Dion 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.diii.2023.03.005"
+    },
+    {
+      "etude": "van der Kaaij 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1136/rmdopen-2025-006621"
+    },
+    {
+      "etude": "Ton 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/s2665-9913(25)00065-7"
+    },
+    {
+      "etude": "ACR 2023",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Boer 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1093/rheumatology/kez436"
+    }
+  ],
+  "IRM cervicale, névralgie cervico-brachiale": [
+    {
+      "etude": "Eldaya 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2025.02.035"
+    },
+    {
+      "etude": "ACR 2023",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Park 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.spinee.2014.10.019"
+    },
+    {
+      "etude": "Freund 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.clinimag.2018.10.011"
+    },
+    {
+      "etude": "Schroeder 2019",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.14444/6041"
+    },
+    {
+      "etude": "Barnaure 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-022-03988-9"
+    },
+    {
+      "etude": "Jardon 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-022-04211-5"
+    }
+  ],
+  "IRM du rachis, suspicion de spondylodiscite": [
+    {
+      "etude": "Ortiz 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2021.09.001"
+    },
+    {
+      "etude": "ACR 2023",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Rajasekaran 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1177/21925682261454361"
+    },
+    {
+      "etude": "Schulz 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.3390/medicina62050989"
+    },
+    {
+      "etude": "Henkelmann 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1186/s12891-020-03928-5"
+    },
+    {
+      "etude": "Cox 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.clinimag.2018.02.009"
+    },
+    {
+      "etude": "Mehta 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.clinimag.2022.03.009"
+    },
+    {
+      "etude": "Henkelmann 2021",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1177/0284185120927905"
+    },
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    }
+  ],
+  "IRM du bassin, pubalgie du sportif": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Bisciotti 2024",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.3390/diagnostics14080814"
+    },
+    {
+      "etude": "Ducouret 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-017-2824-1"
+    },
+    {
+      "etude": "Hölmich 2026",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1002/ksa.70565"
+    },
+    {
+      "etude": "Ooi 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-024-04603-9"
+    },
+    {
+      "etude": "Holl 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-023-09666-1"
+    },
+    {
+      "etude": "Branci 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1136/bjsports-2014-094239"
+    }
+  ],
+  "IRM d’une tumeur osseuse": [
+    {
+      "etude": "ACR 2025",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Ahlawat 2025",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2025.02.020"
+    },
+    {
+      "etude": "Barnett 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-019-03364-0"
+    },
+    {
+      "etude": "Amin 2016",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1002/jmri.25212"
+    },
+    {
+      "etude": "Kenneally 2015",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jbo.2015.10.001"
+    },
+    {
+      "etude": "RCR 2022",
+      "lu": "résumé",
+      "lien": ""
+    }
+  ],
+  "IRM de cuisse ou de mollet, lésion musculaire": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Lefèvre 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.otsr.2026.105052"
+    },
+    {
+      "etude": "Zein 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1136/bjsports-2023-107878"
+    },
+    {
+      "etude": "Pollock 2016",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1136/bjsports-2015-094657"
+    },
+    {
+      "etude": "Wangensteen 2018",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-017-5125-0"
+    },
+    {
+      "etude": "Paton 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1136/bjsports-2021-105371"
+    }
+  ],
+  "IRM d’une prothèse de hanche douloureuse": [
+    {
+      "etude": "Weissman 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2023.08.015"
+    },
+    {
+      "etude": "Albano 2024",
+      "lu": "texte entier",
+      "lien": "https://doi.org/10.1186/s13244-024-01717-5"
+    },
+    {
+      "etude": "Busch 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1186/s12891-022-05560-x"
+    },
+    {
+      "etude": "Khodarahmi 2023",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.2214/ajr.23.29380"
+    },
+    {
+      "etude": "Aepli 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1097/rli.0000000000001256"
+    },
+    {
+      "etude": "Bäcker 2020",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1259/bjr.20190738"
+    },
+    {
+      "etude": "Marth 2027",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00330-026-12856-2"
+    }
+  ],
+  "IRM de l’avant-pied, métatarsalgie": [
+    {
+      "etude": "ESSR 2016",
+      "lu": "fiche entière",
+      "lien": ""
+    },
+    {
+      "etude": "Weishaupt 2003",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1148/radiol.2263011925"
+    },
+    {
+      "etude": "Zanetti 1997",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1148/radiology.203.2.9114115"
+    },
+    {
+      "etude": "Terk 1993",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1148/radiology.189.1.8372200"
+    },
+    {
+      "etude": "Dinoá 2016",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1007/s00256-016-2349-z"
+    },
+    {
+      "etude": "Albright 2022",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.ejrad.2022.110315"
+    },
+    {
+      "etude": "Giuliani 2024",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1186/s10195-024-00814-x"
+    },
+    {
+      "etude": "Said 2026",
+      "lu": "résumé",
+      "lien": "https://doi.org/10.1016/j.jacr.2026.01.012"
+    }
+  ]
+}

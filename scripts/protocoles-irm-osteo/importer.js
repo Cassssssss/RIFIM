@@ -1,4 +1,4 @@
-// Ajoute les dix protocoles, en brouillons privés, au compte indiqué.
+// Ajoute les protocoles d'index.js, privés, au compte indiqué.
 //
 //   node scripts/protocoles-irm-osteo/importer.js NOM_UTILISATEUR            montre ce qui serait ajouté
 //   node scripts/protocoles-irm-osteo/importer.js NOM_UTILISATEUR --ecrire   ajoute vraiment

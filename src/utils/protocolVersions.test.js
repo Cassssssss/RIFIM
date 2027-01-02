@@ -1,4 +1,4 @@
-import { byRegion, durationText, firstVersion, recommendedVersion, formatMinutes, optionalOf, parseMinutes, safeUrl, sequencesOf, totalOf, versionSummaries } from './protocolVersions';
+import { byRegion, durationText, firstVersion, recommendedVersion, formatMinutes, optionalOf, parseMinutes, reviewFirst, safeUrl, sequencesOf, totalOf, versionSummaries } from './protocolVersions';
 
 const protocol = {
   versions: [{ id: 'rapide', name: 'Rapide' }, { id: 'ideale', name: 'Idéale' }],
@@ -82,4 +82,12 @@ test('range les protocoles de la tête aux pieds, puis par ordre alphabétique',
   expect(byRegion(list).map((g) => [g.region, g.protocols.map((p) => p.title)])).toEqual([
     ['Rachis', ['Lombaire']], ['Membre inférieur', ['Cheville', 'Genou']], ['Autres', ['Sans région', 'Zèbre']],
   ]);
+});
+
+test('met en tête les protocoles à vérifier, et les range avec les autres une fois validés', () => {
+  const list = [['Genou', 'Membre Inférieur', 'Brouillon'], ['Coude', 'Membre Supérieur', 'En révision'], ['Cou', 'Cervical', 'En révision']]
+    .map(([title, anatomicalRegion, status]) => ({ title, anatomicalRegion, status }));
+  const shape = (protocols) => reviewFirst(protocols).map((g) => [g.region, Boolean(g.review), g.protocols.map((p) => p.title)]);
+  expect(shape(list)).toEqual([['À vérifier', true, ['Cou', 'Coude']], ['Membre inférieur', false, ['Genou']]]);
+  expect(shape(list.map((p) => ({ ...p, status: 'Validé' })))).toEqual([['Cervical', false, ['Cou']], ['Membre supérieur', false, ['Coude']], ['Membre inférieur', false, ['Genou']]]);
 });

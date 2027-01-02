@@ -74,6 +74,16 @@ export function byRegion(protocols) {
   return [...groups].map(([region, list]) => ({ region, protocols: list }));
 }
 
+// « En révision » : son auteur doit encore le vérifier.
+export const needsReview = (protocol) => protocol?.status === 'En révision';
+
+/** Comme byRegion, avec ceux qui restent à vérifier dans un groupe à part, en tête. */
+export function reviewFirst(protocols) {
+  const waiting = byRegion(protocols.filter(needsReview)).flatMap((group) => group.protocols);
+  const rest = byRegion(protocols.filter((p) => !needsReview(p)));
+  return waiting.length ? [{ region: 'À vérifier', review: true, protocols: waiting }, ...rest] : rest;
+}
+
 // « Rapide 9 min, idéale 24 min », ou la durée simple d'un protocole sans version.
 export function durationText(protocol) {
   const summaries = versionSummaries(protocol);

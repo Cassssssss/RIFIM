@@ -11,7 +11,7 @@ import axios from '../utils/axiosConfig';
 import LoadingSpinner from '../components/LoadingSpinner';
 import ProtocolDetail from '../components/ProtocolDetail';
 import ProtocolList, { ProtocolFilters, useProtocolFilters } from '../components/ProtocolList';
-import { byRegion } from '../utils/protocolVersions';
+import { reviewFirst } from '../utils/protocolVersions';
 import { ActionLink, FullSheet, Notice, Pager, SearchField, Segmented } from '../components/shared/Page';
 
 const Panes = styled(FullSheet)`
@@ -97,7 +97,7 @@ export default function ProtocolsPage() {
 
   // Sur ordinateur, le premier de la liste s'ouvre tout seul.
   const grouped = !shared || sort === 'region';
-  const currentId = id || (grouped ? byRegion(state.filtered)[0]?.protocols[0] : state.filtered[0])?._id;
+  const currentId = id || (grouped ? reviewFirst(state.filtered)[0]?.protocols[0] : state.filtered[0])?._id;
   useEffect(() => { detail.current?.scrollTo?.({ top: 0, behavior: 'instant' }); if (id) window.scrollTo?.({ top: 0 }); }, [currentId, id]);
 
   const home = shared ? '/protocols/public' : '/protocols/personal';
@@ -151,6 +151,8 @@ export default function ProtocolsPage() {
             opened={Boolean(id)}
             onLoaded={(fresh, isOwner) => {
               if (id) setScope(isOwner ? 'mine' : 'shared');
+              // Vérifié sans avoir été ouvert : il quitte la tête de liste, on reste dessus.
+              else navigate(`/protocols/view/${fresh._id}`, { replace: true });
               // La liste peut dater d'avant une modification : elle suit ce qui vient d'être relu.
               setProtocols((list) => list.map((p) => (p._id === fresh._id ? { ...p, ...fresh } : p)));
             }}
